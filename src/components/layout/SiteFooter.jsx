@@ -82,9 +82,20 @@ export default function SiteFooter() {
           <div className="footer-legal">
             <span>© {new Date().getFullYear()} {siteName}</span>
             <span className="footer-sep" aria-hidden="true">·</span>
+            <span>Created by <strong className="footer-author" translate="no">Tanay</strong></span>
+            <span className="footer-sep" aria-hidden="true">·</span>
             <span>Not affiliated with Telegram or Instagram.</span>
           </div>
           <div className="footer-note-links">
+            <button
+              type="button"
+              className="licenses-link"
+              aria-haspopup="dialog"
+              onClick={() => window.dispatchEvent(new Event('sticker-open-cookies'))}
+            >
+              Cookie settings
+            </button>
+            <span className="footer-sep" aria-hidden="true">·</span>
             {import.meta.env.MODE === 'standalone'
               ? <OfflineLicenses />
               : <a className="licenses-link" href="/third-party-licenses.txt">Third-party licenses</a>}

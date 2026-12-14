@@ -3,6 +3,7 @@ import { Routes, Route, useLocation } from 'react-router-dom'
 import { CheckCircle2, CircleAlert } from 'lucide-react'
 import SiteHeader from './components/layout/SiteHeader'
 import SiteFooter from './components/layout/SiteFooter'
+import CookieConsent from './components/layout/CookieConsent'
 import HomePage from './routes/HomePage'
 import { AboutPage, ContactPage, FaqPage, PrivacyPage, TermsPage, NotFound } from './routes/InfoPage'
 import { getOrigin, pages, pageKey, exportPath, instagramPath, creativeRoutes } from './data/pages'
@@ -113,6 +114,7 @@ export default function App() {
           </Suspense>
         </main>
         <SiteFooter />
+        <CookieConsent />
         <div role="status" aria-live="polite" aria-atomic="true">
           {tool.toast && <div className={'toast' + (tool.toast.error ? ' failed' : '')}>
             {tool.toast.error ? <CircleAlert size={19} /> : <CheckCircle2 size={19} />}
