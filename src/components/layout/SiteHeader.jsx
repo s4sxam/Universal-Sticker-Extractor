@@ -132,7 +132,7 @@ function GuideMenu() {
   </div>
 }
 
-function MobileDrawer({ language, toggleLanguage, install, onEditProfile }) {
+function MobileDrawer({ install, onEditProfile }) {
   const drawer = useRef(null)
   const location = useLocation()
   const { user, profile, authReady, signingIn, signInWithGoogle, signOutUser } = useAuth()
@@ -257,15 +257,6 @@ function MobileDrawer({ language, toggleLanguage, install, onEditProfile }) {
         <div className="drawer-footer">
           <div className="drawer-controls">
             <ThemeToggle />
-            <button
-              type="button"
-              className="drawer-lang"
-              onClick={toggleLanguage}
-              translate="no"
-              lang={language === 'en' ? 'hi' : 'en'}
-            >
-              {language === 'en' ? 'हिन्दी' : 'English'}
-            </button>
           </div>
           {install && (
             <button type="button" className="secondary drawer-install" onClick={() => { drawer.current.close(); install() }}>
@@ -278,7 +269,7 @@ function MobileDrawer({ language, toggleLanguage, install, onEditProfile }) {
   </>
 }
 
-export default function SiteHeader({ language, toggleLanguage, install, notify }) {
+export default function SiteHeader({ install, notify }) {
   const [editingProfile, setEditingProfile] = useState(false)
   const { authError } = useAuth()
   const shownAuthError = useRef('')
@@ -291,12 +282,6 @@ export default function SiteHeader({ language, toggleLanguage, install, notify }
     shownAuthError.current = authError
     notify?.(authError, true)
   }, [authError, notify])
-  const actions = <>
-    {install && <button className="install-action" onClick={install}>Install app</button>}
-    <button className="language-action" onClick={toggleLanguage} translate="no" lang={language === 'en' ? 'hi' : 'en'}>
-      {language === 'en' ? 'हिन्दी' : 'English'}
-    </button>
-  </>
   return <>
     <Link className="skip-link" to="#main">Skip to content</Link>
     <header className="site-header">
@@ -308,12 +293,12 @@ export default function SiteHeader({ language, toggleLanguage, install, notify }
           <NavLink to="/shared">Community</NavLink>
           <GuideMenu />
           <NavLink to="/faq">FAQ</NavLink>
-          {actions}
+          {install && <button className="install-action" onClick={install}>Install app</button>}
           <AccountControl onEditProfile={() => setEditingProfile(true)} />
           <span className="divider" />
           <ThemeToggle />
         </nav>
-        <MobileDrawer language={language} toggleLanguage={toggleLanguage} install={install} onEditProfile={() => setEditingProfile(true)} />
+        <MobileDrawer install={install} onEditProfile={() => setEditingProfile(true)} />
       </div>
     </header>
     {editingProfile && <ProfileDialog onClose={() => setEditingProfile(false)} notify={notify} />}

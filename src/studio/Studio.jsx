@@ -229,7 +229,9 @@ export default function Studio({ mode, tool }) {
       else if (mode === 'story' && current.stage.height !== 1920) await openDoc(blank(1080, 1920, 'My story'))
       if (item) await addPhoto(item, null, true)
       else if (shared?.dataUrl) {
-        const blob = dataUrlToBlob(shared.dataUrl)
+        const blob = shared.dataUrl.startsWith('data:image/webp') || shared.dataUrl.startsWith('data:image/png')
+          ? dataUrlToBlob(shared.dataUrl)
+          : await (await fetch(shared.dataUrl)).blob()
         await addPhoto({ blob, name: shared.name || 'shared-sticker.webp' }, null, true)
       }
       else if (query.get('start') === 'photo') activate('photo')

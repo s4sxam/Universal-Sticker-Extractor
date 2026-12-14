@@ -234,7 +234,7 @@
 }
 .drawer-controls {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr;
   gap: 8px;
 }
 .drawer-footer .theme-toggle,

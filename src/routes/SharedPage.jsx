@@ -385,6 +385,8 @@ export default function SharedPage({ tool }) {
   const [uploadItem, setUploadItem] = useState(null)
   const [showProfileModal, setShowProfileModal] = useState(false)
   const uploadInput = useRef(null)
+  const notifyRef = useRef(tool?.notify)
+  notifyRef.current = tool?.notify
 
   useEffect(() => () => { if (uploadItem?.url) URL.revokeObjectURL(uploadItem.url) }, [uploadItem])
 
@@ -423,11 +425,11 @@ export default function SharedPage({ tool }) {
         setFollowingIds(fIds)
       }
     } catch {
-      tool?.notify?.('Could not load community feed.', true)
+      notifyRef.current?.('Could not load community feed.', true)
     } finally {
       setLoading(false)
     }
-  }, [shareId, tab, user, tool])
+  }, [shareId, tab, user?.uid])
 
   useEffect(() => {
     if (authReady || tab === 'community' || tab === 'creators') {

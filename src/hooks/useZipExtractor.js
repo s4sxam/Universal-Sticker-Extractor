@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import sample from '../../examples/Sample-Stickers.zip?url'
 import { withExportNames } from '../services/listOps'
 import { downloadSticker, downloadZip, extractZip, revokeStickers } from '../utils/archive'
@@ -44,14 +44,14 @@ export default function useZipExtractor() {
     job.current?.abort()
   }, [])
 
-  function notify(message, error = false) {
+  const notify = useCallback((message, error = false) => {
     clearTimeout(timer.current)
     setToast({ message, error })
     timer.current = setTimeout(() => {
       setToast(null)
       setSaved(false)
     }, 3200)
-  }
+  }, [])
 
   function update(values) {
     setView(previous => ({ ...previous, ...values }))

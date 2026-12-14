@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Routes, Route, useLocation } from 'react-router-dom'
 import { CheckCircle2, CircleAlert } from 'lucide-react'
 import SiteHeader from './components/layout/SiteHeader'
@@ -9,7 +9,7 @@ import { AboutPage, ContactPage, FaqPage, PrivacyPage, TermsPage, NotFound } fro
 import { getOrigin, pages, pageKey, exportPath, instagramPath, creativeRoutes } from './data/pages'
 import CreativePage from './routes/CreativePage'
 import useInstall from './pwa/useInstall'
-import { preferredLanguage, setLanguage, translate } from './i18n/t'
+import { translate } from './i18n/t'
 import { metaTags, pageSchema } from './data/schema'
 import useZipExtractor from './hooks/useZipExtractor'
 import { FirebaseProvider } from './firebase/auth'
@@ -19,7 +19,7 @@ const GuidePage = lazy(() => import('./routes/GuidePage'))
 const SharedPage = lazy(() => import('./routes/SharedPage'))
 const CreatorPage = lazy(() => import('./routes/CreatorPage'))
 
-function usePageNavigation(language) {
+function usePageNavigation() {
   const location = useLocation()
   const key = pageKey(location.pathname)
   const first = useRef(true)
@@ -53,7 +53,7 @@ function usePageNavigation(language) {
       head.append(script)
     })
     return () => { current = false }
-  }, [key, location.pathname, language])
+  }, [key, location.pathname])
 
   useEffect(() => {
     const { hash } = location
@@ -77,22 +77,16 @@ function usePageNavigation(language) {
 export default function App() {
   const tool = useZipExtractor()
   const install = useInstall(tool)
-  const [language, updateLanguage] = useState('en')
   useEffect(() => {
-    let saved
-    try { saved = localStorage.getItem('sticker-lang') } catch { /* Session only */ }
-    const selected = preferredLanguage(saved, navigator.language)
-    if (selected === 'hi') setLanguage(selected, updateLanguage, false).catch(() => {})
+    document.documentElement.lang = 'en'
+    try { localStorage.removeItem('sticker-lang') } catch { /* Session only */ }
   }, [])
-  usePageNavigation(language)
-
-  const toggleLanguage = () => setLanguage(language === 'hi' ? 'en' : 'hi', updateLanguage)
-    .catch(() => tool.notify('Language unavailable. Try again online.', true))
+  usePageNavigation()
 
   return (
     <ErrorBoundary>
       <FirebaseProvider>
-        <SiteHeader language={language} toggleLanguage={toggleLanguage} install={install} notify={tool.notify} />
+        <SiteHeader install={install} notify={tool.notify} />
         <main id="main" tabIndex={-1}>
           <Suspense fallback={<p className="route-loading" role="status">Loading…</p>}>
             <Routes>

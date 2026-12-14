@@ -235,7 +235,7 @@ service cloud.firestore {
 
     // Collection: /creators/{userId} (Public Creator Profiles - Zero Email PII)
     match /creators/{userId} {
-      allow get: if isValidId(userId) && existing().visibility == 'public';
+      allow get: if isValidId(userId) && (resource == null || existing().visibility == 'public' || isOwner(userId));
       allow list: if existing().visibility == 'public';
       allow create: if isVerifiedUser()
         && isValidId(userId)
@@ -291,7 +291,7 @@ service cloud.firestore {
 
       // Subcollection: /creators/{userId}/followers/{followerId}
       match /followers/{followerId} {
-        allow get: if isValidId(userId) && isValidId(followerId) && existing().creatorId == userId;
+        allow get: if isValidId(userId) && isValidId(followerId) && (resource == null || existing().creatorId == userId);
         allow list: if isValidId(userId) && exists(/databases/$(database)/documents/creators/$(userId));
         allow create: if isVerifiedUser()
           && isValidId(userId)
@@ -330,7 +330,8 @@ service cloud.firestore {
     // Collection: /sharedStickers/{stickerId}
     match /sharedStickers/{stickerId} {
       allow get: if isValidId(stickerId) && (
-        existing().visibility == 'public'
+        resource == null
+        || existing().visibility == 'public'
         || existing().visibility == 'unlisted'
         || (isSignedIn() && existing().ownerId == request.auth.uid)
       );

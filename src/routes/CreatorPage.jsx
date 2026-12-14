@@ -14,6 +14,7 @@ import {
   toggleStickerLike,
 } from '../services/cloudShareOps'
 import {
+  ensureCreatorProfile,
   fetchCreatorByHandleOrId,
   fetchCreatorPublicStickers,
   fetchFollowingIds,
@@ -32,6 +33,7 @@ export default function CreatorPage({ tool }) {
   const [stickers, setStickers] = useState([])
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [following, setFollowing] = useState(false)
   const [followBusy, setFollowBusy] = useState(false)
   const [likedIds, setLikedIds] = useState(() => new Set())
@@ -40,14 +42,29 @@ export default function CreatorPage({ tool }) {
   const [showEditProfile, setShowEditProfile] = useState(false)
   const [uploadItem, setUploadItem] = useState(null)
   const uploadInput = useRef(null)
+  const notifyRef = useRef(tool?.notify)
+  notifyRef.current = tool?.notify
 
   useEffect(() => () => { if (uploadItem?.url) URL.revokeObjectURL(uploadItem.url) }, [uploadItem])
 
   const loadCreator = useCallback(async () => {
     setLoading(true)
     setNotFound(false)
+    setLoadError('')
     try {
-      const found = await fetchCreatorByHandleOrId(creatorId)
+      let found = await fetchCreatorByHandleOrId(creatorId)
+      const normalizedParam = String(creatorId || '').replace(/^@+/, '').toLowerCase()
+      const matchesMe = !!user?.uid && (
+        creatorId === user.uid ||
+        (!!profile?.usernameLower && normalizedParam === profile.usernameLower)
+      )
+      if (!found && matchesMe && user.emailVerified) {
+        const ensured = await ensureCreatorProfile(user)
+        if (ensured?.profile) {
+          found = ensured.profile
+          refreshProfile().catch(() => {})
+        }
+      }
       if (!found) {
         setNotFound(true)
         setCreator(null)
@@ -57,17 +74,18 @@ export default function CreatorPage({ tool }) {
       setCreator(found)
       const isMe = !!user?.uid && found.uid === user.uid
       const [works, followingSet] = await Promise.all([
-        fetchCreatorPublicStickers(found.uid, isMe),
-        user?.uid && !isMe ? fetchFollowingIds(user.uid) : Promise.resolve(new Set()),
+        fetchCreatorPublicStickers(found.uid, isMe).catch(() => []),
+        user?.uid && !isMe ? fetchFollowingIds(user.uid).catch(() => new Set()) : Promise.resolve(new Set()),
       ])
       setStickers(works)
       setFollowing(followingSet.has(found.uid))
-    } catch {
-      tool?.notify?.('Could not load creator profile.', true)
+    } catch (err) {
+      setLoadError(err?.message || 'Could not load creator profile.')
+      notifyRef.current?.('Could not load creator profile.', true)
     } finally {
       setLoading(false)
     }
-  }, [creatorId, user?.uid, tool])
+  }, [creatorId, user?.uid, user?.emailVerified, profile?.usernameLower, refreshProfile])
 
   useEffect(() => {
     if (authReady) loadCreator()
@@ -210,6 +228,21 @@ export default function CreatorPage({ tool }) {
     return (
       <div className="shared-detail wide">
         <p role="status"><LoaderCircle size={18} className="spin" /> Loading creator profile…</p>
+      </div>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <div className="shared-detail wide">
+        <div className="shared-empty">
+          <h1>Could not load creator profile</h1>
+          <p>Check your connection or permissions and try again.</p>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button type="button" className="primary" onClick={loadCreator}>Try again</button>
+            <Link className="secondary" to="/shared">Browse community &amp; creators</Link>
+          </div>
+        </div>
       </div>
     )
   }
@@ -357,7 +390,17 @@ export default function CreatorPage({ tool }) {
 
       {showEditProfile && (
         <ProfileDialog
-          onClose={() => { setShowEditProfile(false); loadCreator() }}
+          onSaved={updated => {
+            if (updated?.username) {
+              const target = '/creator/@' + updated.username
+              if (decodeURIComponent(window.location.pathname) !== target) {
+                navigate(target, { replace: true })
+                return
+              }
+            }
+            loadCreator()
+          }}
+          onClose={() => setShowEditProfile(false)}
           notify={tool?.notify}
         />
       )}

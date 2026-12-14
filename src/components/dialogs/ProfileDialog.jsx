@@ -13,7 +13,7 @@ import {
 } from '../../services/creatorOps'
 import '../../styles/shared.css'
 
-export default function ProfileDialog({ onClose, notify }) {
+export default function ProfileDialog({ onClose, onSaved, notify }) {
   const { user, profile, updateCreatorProfile } = useAuth()
   const [displayName, setDisplayName] = useState(() => profile?.displayName || user?.displayName || '')
   const [username, setUsername] = useState(() => profile?.username || '')
@@ -25,6 +25,17 @@ export default function ProfileDialog({ onClose, notify }) {
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [error, setError] = useState('')
   const fileInput = useRef(null)
+  const syncedUid = useRef(profile?.uid || '')
+
+  useEffect(() => {
+    if (!profile?.uid || syncedUid.current === profile.uid) return
+    syncedUid.current = profile.uid
+    setDisplayName(profile.displayName || user?.displayName || '')
+    setUsername(profile.username || '')
+    setBio(profile.bio || '')
+    setSpecialty(profile.specialty || SPECIALTY_OPTIONS[0])
+    setAvatarUrl(profile.avatarUrl ?? user?.photoURL ?? '')
+  }, [profile, user?.displayName, user?.photoURL])
 
   useEffect(() => {
     const clean = sanitizeUsernameInput(username)
@@ -85,7 +96,7 @@ export default function ProfileDialog({ onClose, notify }) {
     setBusy(true)
     setError('')
     try {
-      await updateCreatorProfile({
+      const updated = await updateCreatorProfile({
         displayName,
         username,
         bio,
@@ -93,6 +104,7 @@ export default function ProfileDialog({ onClose, notify }) {
         avatarUrl,
       })
       notify?.('Creator profile saved.')
+      onSaved?.(updated)
       onClose()
     } catch (err) {
       setError(err?.message || 'Could not save profile right now.')
