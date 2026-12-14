@@ -1,0 +1,365 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile populated from Google Sign-In.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Verified account email address (PII, owner-only)."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "CreatorProfile": {
+      "title": "CreatorProfile",
+      "description": "Public creator profile with customizable display name, unique @username handle, avatar PFP, bio, and follower counters (zero email PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Creator UID matching the document ID."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_]+$",
+          "description": "Public creator handle without @."
+        },
+        "usernameLower": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Lowercase creator handle for case-insensitive lookup."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Public display name chosen by the creator."
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Short creator bio or tagline."
+        },
+        "specialty": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 32,
+          "description": "Creator focus label (e.g. Meme Maker, Sticker Artist)."
+        },
+        "avatarUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 85000,
+          "pattern": "^(https://.*|data:image/(webp|png);base64,[A-Za-z0-9+/=]+)$",
+          "description": "HTTPS Google photo or bounded custom WebP/PNG avatar data URL."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"],
+          "description": "Public visibility flag for creator directory queries."
+        },
+        "followersCount": {
+          "type": "number",
+          "description": "Verified follower count."
+        },
+        "followingCount": {
+          "type": "number",
+          "description": "Count of creators followed by this account."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile or follower count update."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "usernameLower",
+        "displayName",
+        "visibility",
+        "followersCount",
+        "followingCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique lowercase username reservation mapped to creator UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_]+$",
+          "description": "Display casing of the claimed username."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["uid", "username", "createdAt"]
+    },
+    "CreatorFollow": {
+      "title": "CreatorFollow",
+      "description": "Follow edge linking a follower user to a creator profile.",
+      "type": "object",
+      "properties": {
+        "followerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user following the creator."
+        },
+        "creatorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the followed creator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["followerId", "creatorId", "createdAt"]
+    },
+    "SharedSticker": {
+      "title": "SharedSticker",
+      "description": "A sticker or meme published by an authenticated creator for sharing via link or community gallery.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sticker share document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the creator who shared this sticker."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name of the creator (no email PII)."
+        },
+        "ownerUsername": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24,
+          "description": "Optional creator @username handle."
+        },
+        "ownerPhoto": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 85000,
+          "description": "Optional public avatar URL or bounded data URL of the creator."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Title of the shared sticker or meme."
+        },
+        "caption": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Optional short caption or note."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "unlisted"],
+          "description": "Whether the sticker appears in the public gallery or is link-only."
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/webp", "image/png"],
+          "description": "MIME type of the encoded preview payload."
+        },
+        "originalFormat": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Original source format label (e.g. webp, png, tgs, webm, studio)."
+        },
+        "width": {
+          "type": "number",
+          "description": "Sticker width in pixels (1 to 4096)."
+        },
+        "height": {
+          "type": "number",
+          "description": "Sticker height in pixels (1 to 4096)."
+        },
+        "previewDataUrl": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 160000,
+          "pattern": "^data:image/(webp|png);base64,[A-Za-z0-9+/=]+$",
+          "description": "Bounded WebP or PNG base64 data URL preview (under 160 KB)."
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 5 short search tags (1 to 24 characters each)."
+        },
+        "likesCount": {
+          "type": "number",
+          "description": "Verified likes count."
+        },
+        "downloadsCount": {
+          "type": "number",
+          "description": "Verified downloads count."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest metadata update."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerName",
+        "title",
+        "visibility",
+        "mimeType",
+        "originalFormat",
+        "width",
+        "height",
+        "previewDataUrl",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StickerLike": {
+      "title": "StickerLike",
+      "description": "Single-user like marker on a shared sticker.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who liked the sticker."
+        },
+        "stickerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the parent SharedSticker."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["userId", "stickerId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile documents containing verified email and sign-in metadata."
+    },
+    "/creators/{userId}": {
+      "schema": { "$ref": "#/entities/CreatorProfile" },
+      "description": "Public creator profiles with custom name, @username, avatar, bio, and follower counters."
+    },
+    "/creators/{userId}/followers/{followerId}": {
+      "schema": { "$ref": "#/entities/CreatorFollow" },
+      "description": "Users following a given creator."
+    },
+    "/creators/{userId}/following/{creatorId}": {
+      "schema": { "$ref": "#/entities/CreatorFollow" },
+      "description": "Creators followed by a given user."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Unique lowercase handle reservation registry."
+    },
+    "/sharedStickers/{stickerId}": {
+      "schema": { "$ref": "#/entities/SharedSticker" },
+      "description": "Shared stickers and memes created by authenticated users."
+    },
+    "/sharedStickers/{stickerId}/likes/{userId}": {
+      "schema": { "$ref": "#/entities/StickerLike" },
+      "description": "Per-user likes subcollection under each shared sticker."
+    }
+  }
+}

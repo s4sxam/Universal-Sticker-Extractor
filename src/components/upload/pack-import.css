@@ -1,0 +1,9 @@
+.pack-import { margin: 4px auto; width: min(90%, 480px); text-align: left; }
+.pack-import summary, .pack-import form div, .pack-import [role="status"] { display: flex; gap: 8px; align-items: center; }
+.pack-import summary { min-height: 44px; justify-content: center; color: var(--accent); font-weight: 650; font-size: .92rem; }
+.pack-import form { padding: 16px; background: var(--surface); border: 1px solid var(--outline); border-radius: 14px; }
+.pack-import label { font-weight: 650; font-size: .94rem; }
+.pack-import input { font-size: 1rem; padding-inline: 12px; min-height: 44px; min-width: 0; width: 100%; border: 1px solid var(--outline); border-radius: 10px; color: var(--text); background: var(--bg); }
+.pack-import form div { margin-block: 8px; }
+.pack-import p, .pack-import [role="status"] { font-size: .86rem; margin-top: 8px; }
+.pack-import [role="alert"] { color: var(--error); }

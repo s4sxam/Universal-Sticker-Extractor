@@ -1,0 +1,425 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default deny all undefined paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-zA-Z0-9_]+$');
+    }
+
+    function isValidLowerUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidAvatar(val) {
+      return val is string
+        && val.size() <= 85000
+        && (val == '' || val.matches('^(https://.*|data:image/(webp|png);base64,[A-Za-z0-9+/=]+)$'));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidTag(tag) {
+      return tag is string && tag.size() >= 1 && tag.size() <= 24;
+    }
+
+    function isValidTags(tags) {
+      return tags is list
+        && tags.size() <= 5
+        && (tags.size() < 1 || isValidTag(tags[0]))
+        && (tags.size() < 2 || isValidTag(tags[1]))
+        && (tags.size() < 3 || isValidTag(tags[2]))
+        && (tags.size() < 4 || isValidTag(tags[3]))
+        && (tags.size() < 5 || isValidTag(tags[4]));
+    }
+
+    // Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCreatorProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'username', 'usernameLower', 'displayName', 'visibility',
+        'followersCount', 'followingCount', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'usernameLower', 'displayName', 'bio', 'specialty',
+          'avatarUrl', 'visibility', 'followersCount', 'followingCount', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == userId
+        && isValidUsername(data.username)
+        && isValidLowerUsername(data.usernameLower)
+        && data.usernameLower == data.username.lower()
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 50
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 160))
+        && (!('specialty' in data) || (data.specialty is string && data.specialty.size() <= 32))
+        && (!('avatarUrl' in data) || isValidAvatar(data.avatarUrl))
+        && data.visibility == 'public'
+        && data.followersCount is int
+        && data.followersCount >= 0
+        && data.followersCount <= 10000000
+        && data.followingCount is int
+        && data.followingCount >= 0
+        && data.followingCount <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameClaim(data, usernameLower) {
+      return data.keys().hasAll(['uid', 'username', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'createdAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && isValidUsername(data.username)
+        && isValidLowerUsername(usernameLower)
+        && data.username.lower() == usernameLower
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCreatorFollow(data, creatorId, followerId) {
+      return data.keys().hasAll(['followerId', 'creatorId', 'createdAt'])
+        && data.keys().hasOnly(['followerId', 'creatorId', 'createdAt'])
+        && data.followerId is string
+        && isValidId(data.followerId)
+        && data.followerId == followerId
+        && data.followerId == request.auth.uid
+        && data.creatorId is string
+        && isValidId(data.creatorId)
+        && data.creatorId == creatorId
+        && data.followerId != data.creatorId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSharedSticker(data, stickerId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'ownerName', 'title', 'visibility',
+        'mimeType', 'originalFormat', 'width', 'height',
+        'previewDataUrl', 'tags', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'ownerName', 'ownerUsername', 'ownerPhoto', 'title', 'caption',
+          'visibility', 'mimeType', 'originalFormat', 'width', 'height',
+          'previewDataUrl', 'tags', 'likesCount', 'downloadsCount', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string
+        && isValidId(data.id)
+        && data.id == stickerId
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 80
+        && (!('ownerUsername' in data) || (data.ownerUsername is string && data.ownerUsername.size() <= 24))
+        && (!('ownerPhoto' in data) || isValidAvatar(data.ownerPhoto))
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && (!('caption' in data) || (data.caption is string && data.caption.size() <= 240))
+        && data.visibility is string
+        && data.visibility in ['public', 'unlisted']
+        && data.mimeType is string
+        && data.mimeType in ['image/webp', 'image/png']
+        && data.originalFormat is string
+        && data.originalFormat.size() >= 1
+        && data.originalFormat.size() <= 24
+        && data.width is int
+        && data.width >= 1
+        && data.width <= 4096
+        && data.height is int
+        && data.height >= 1
+        && data.height <= 4096
+        && data.previewDataUrl is string
+        && data.previewDataUrl.size() >= 32
+        && data.previewDataUrl.size() <= 160000
+        && data.previewDataUrl.matches('^data:image/(webp|png);base64,[A-Za-z0-9+/=]+$')
+        && isValidTags(data.tags)
+        && (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 10000000))
+        && (!('downloadsCount' in data) || (data.downloadsCount is int && data.downloadsCount >= 0 && data.downloadsCount <= 10000000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStickerLike(data, stickerId, userId) {
+      return data.keys().hasAll(['userId', 'stickerId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'stickerId', 'createdAt'])
+        && data.userId is string
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.stickerId is string
+        && isValidId(data.stickerId)
+        && data.stickerId == stickerId
+        && data.createdAt is timestamp;
+    }
+
+    // Collection: /users/{userId} (PII Isolated - Owner Only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // Collection: /usernames/{usernameLower}
+    match /usernames/{usernameLower} {
+      allow get: if isValidLowerUsername(usernameLower);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidLowerUsername(usernameLower)
+        && isValidUsernameClaim(incoming(), usernameLower)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidLowerUsername(usernameLower)
+        && existing().uid == request.auth.uid;
+    }
+
+    // Collection: /creators/{userId} (Public Creator Profiles - Zero Email PII)
+    match /creators/{userId} {
+      allow get: if isValidId(userId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidCreatorProfile(incoming(), userId)
+        && incoming().followersCount == 0
+        && incoming().followingCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().usernameLower)).data.uid == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidCreatorProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Creator updates their own profile details
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'username', 'usernameLower', 'displayName', 'bio', 'specialty', 'avatarUrl', 'updatedAt'
+            ])
+            && getAfter(/databases/$(database)/documents/usernames/$(incoming().usernameLower)).data.uid == request.auth.uid
+          )
+          // Action 2: Verified follower increments followersCount atomically with follower edge
+          || (
+            request.auth.uid != userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
+            && incoming().followersCount == existing().followersCount + 1
+            && !exists(/databases/$(database)/documents/creators/$(userId)/followers/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/creators/$(userId)/followers/$(request.auth.uid))
+          )
+          // Action 3: Verified follower decrements followersCount atomically on unfollow
+          || (
+            request.auth.uid != userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
+            && incoming().followersCount == existing().followersCount - 1
+            && exists(/databases/$(database)/documents/creators/$(userId)/followers/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/creators/$(userId)/followers/$(request.auth.uid))
+          )
+          // Action 4: Owner updates their own followingCount atomically on follow/unfollow
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'updatedAt'])
+            && (
+              incoming().followingCount == existing().followingCount + 1
+              || incoming().followingCount == existing().followingCount - 1
+            )
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // Subcollection: /creators/{userId}/followers/{followerId}
+      match /followers/{followerId} {
+        allow get: if isValidId(userId) && isValidId(followerId) && existing().creatorId == userId;
+        allow list: if isValidId(userId) && exists(/databases/$(database)/documents/creators/$(userId));
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(followerId)
+          && isOwner(followerId)
+          && isValidCreatorFollow(incoming(), userId, followerId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/creators/$(userId));
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(followerId)
+          && isOwner(followerId)
+          && exists(/databases/$(database)/documents/creators/$(userId));
+      }
+
+      // Subcollection: /creators/{userId}/following/{creatorId}
+      match /following/{creatorId} {
+        allow get: if isValidId(userId) && isValidId(creatorId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(creatorId)
+          && isOwner(userId)
+          && isValidCreatorFollow(incoming(), creatorId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/creators/$(creatorId));
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(creatorId)
+          && isOwner(userId);
+      }
+    }
+
+    // Collection: /sharedStickers/{stickerId}
+    match /sharedStickers/{stickerId} {
+      allow get: if isValidId(stickerId) && (
+        existing().visibility == 'public'
+        || existing().visibility == 'unlisted'
+        || (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if existing().visibility == 'public'
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(stickerId)
+        && isValidSharedSticker(incoming(), stickerId)
+        && incoming().ownerId == request.auth.uid
+        && (!('likesCount' in incoming()) || incoming().likesCount == 0)
+        && (!('downloadsCount' in incoming()) || incoming().downloadsCount == 0)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(stickerId)
+        && isValidSharedSticker(incoming(), stickerId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().mimeType == existing().mimeType
+        && incoming().originalFormat == existing().originalFormat
+        && incoming().width == existing().width
+        && incoming().height == existing().height
+        && incoming().previewDataUrl == existing().previewDataUrl
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner edits sticker or synced author info
+          (
+            isOwner(existing().ownerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerName', 'ownerUsername', 'ownerPhoto', 'title', 'caption', 'visibility', 'tags', 'updatedAt'
+            ])
+          )
+          // Action 2: Verified user likes sticker atomically
+          || (
+            (existing().visibility in ['public', 'unlisted'] || isOwner(existing().ownerId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == (('likesCount' in existing() ? existing().likesCount : 0) + 1)
+            && !exists(/databases/$(database)/documents/sharedStickers/$(stickerId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/sharedStickers/$(stickerId)/likes/$(request.auth.uid))
+          )
+          // Action 3: Verified user unlikes sticker atomically
+          || (
+            (existing().visibility in ['public', 'unlisted'] || isOwner(existing().ownerId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == (('likesCount' in existing() ? existing().likesCount : 1) - 1)
+            && exists(/databases/$(database)/documents/sharedStickers/$(stickerId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/sharedStickers/$(stickerId)/likes/$(request.auth.uid))
+          )
+          // Action 4: Verified user increments download counter
+          || (
+            (existing().visibility in ['public', 'unlisted'] || isOwner(existing().ownerId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['downloadsCount', 'updatedAt'])
+            && incoming().downloadsCount == (('downloadsCount' in existing() ? existing().downloadsCount : 0) + 1)
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(stickerId)
+        && isOwner(existing().ownerId);
+
+      // Subcollection: /sharedStickers/{stickerId}/likes/{userId}
+      match /likes/{userId} {
+        allow get: if isValidId(stickerId)
+          && isValidId(userId)
+          && isOwner(userId);
+        allow list: if isValidId(stickerId)
+          && exists(/databases/$(database)/documents/sharedStickers/$(stickerId))
+          && (
+            get(/databases/$(database)/documents/sharedStickers/$(stickerId)).data.visibility in ['public', 'unlisted']
+            || (isSignedIn() && get(/databases/$(database)/documents/sharedStickers/$(stickerId)).data.ownerId == request.auth.uid)
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(stickerId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidStickerLike(incoming(), stickerId, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/sharedStickers/$(stickerId))
+          && (
+            get(/databases/$(database)/documents/sharedStickers/$(stickerId)).data.visibility in ['public', 'unlisted']
+            || get(/databases/$(database)/documents/sharedStickers/$(stickerId)).data.ownerId == request.auth.uid
+          );
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(stickerId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/sharedStickers/$(stickerId));
+      }
+    }
+  }
+}

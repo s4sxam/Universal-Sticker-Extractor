@@ -1,0 +1,57 @@
+{
+  "name": "universal-sticker-extractor",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "dev": "tsx server.ts",
+    "start": "NODE_ENV=production node server.ts",
+    "build": "vite build && node scripts/prerender.mjs && node scripts/worker.mjs",
+    "preview": "vite preview",
+    "standalone": "node scripts/standalone.mjs",
+    "lint": "eslint firestore.rules",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@fontsource-variable/baloo-2": "5.3.1",
+    "@fontsource-variable/dm-sans": "^5.2.5",
+    "@fontsource-variable/noto-sans-devanagari": "5.3.2",
+    "@fontsource/anton": "5.3.1",
+    "@fontsource/bangers": "5.3.1",
+    "@fontsource/bebas-neue": "5.3.1",
+    "@fontsource/hind": "5.3.1",
+    "@fontsource/mukta": "5.3.1",
+    "@fontsource/oswald": "5.3.1",
+    "@fontsource/permanent-marker": "5.3.1",
+    "@types/express": "^5.0.6",
+    "dexie": "4.4.7",
+    "eslint": "^10.17.0",
+    "express": "^5.3.0",
+    "firebase": "^13.5.0",
+    "gifenc": "1.0.3",
+    "jspdf": "4.2.1",
+    "jszip": "^3.10.1",
+    "konva": "9.3.22",
+    "lottie-web": "5.13.0",
+    "lucide-react": "^0.468.0",
+    "onnxruntime-web": "1.31.1",
+    "pako": "2.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-konva": "18.2.16",
+    "react-router-dom": "^6.30.1",
+    "tsx": "^4.23.16",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.19",
+    "@babel/types": "7.29.18",
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^5.4.21"
+  },
+  "license": "MIT"
+}

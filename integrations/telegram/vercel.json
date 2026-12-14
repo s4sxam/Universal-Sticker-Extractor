@@ -1,0 +1,10 @@
+{
+  "functions": {
+    "api/bot.js": {
+      "maxDuration": 60
+    },
+    "api/pack.js": {
+      "maxDuration": 60
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "Universal Sticker Extractor",
+  "short_name": "Stickers",
+  "description": "Extract Telegram sticker ZIPs locally, preview animated TGS & WebP, customize memes in Studio, and share stickers online.",
+  "categories": ["utilities", "photo", "graphics"],
+  "start_url": "/",
+  "id": "/",
+  "scope": "/",
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "files": [{ "name": "pack", "accept": ["application/zip", ".zip", "application/x-zip-compressed"] }] }
+  },
+  "display": "standalone",
+  "theme_color": "#111113",
+  "background_color": "#101012",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
