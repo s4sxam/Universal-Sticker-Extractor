@@ -20,3 +20,9 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run standalone
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: Universal-Sticker-Extractor-offline
+          path: standalone/Universal-Sticker-Extractor.html
+          if-no-files-found: error
