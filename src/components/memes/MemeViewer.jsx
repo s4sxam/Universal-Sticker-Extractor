@@ -79,8 +79,8 @@ export default function MemeViewer({ items, initialId, onClose, onDownload, onSh
           ) : hidden ? (
             <button type="button" onClick={() => setRevealed(true)}>Tap to reveal</button>
           ) : isVideo ? (
-            <video key={item.id} src={item.videoUrl} poster={preview} aria-label={item.title} playsInline
-              autoPlay muted controls loop onError={() => setFailed(true)} />
+            <video key={item.id} src={item.proxyVideoUrl || item.videoUrl} poster={preview} aria-label={item.title}
+              playsInline preload="auto" autoPlay muted controls loop onError={() => setFailed(true)} />
           ) : (
             <div className={zoom ? 'viewer-image zoomed' : 'viewer-image'} key={item.id}>
               {!loaded && item.previewProxyUrl && item.previewProxyUrl !== sources[attempt] &&
