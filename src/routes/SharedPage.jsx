@@ -8,7 +8,7 @@ import MemeViewer from '../components/memes/MemeViewer'
 import {
   ArrowLeft, ArrowUp, Bookmark, Check, Copy, Download, Flame, Globe, Heart, Link2, LoaderCircle, Lock, Pencil,
   RefreshCw, Search, Share2, SlidersHorizontal, Sparkles, Trash2, Trophy, Upload,
-  Clapperboard, Images, Grid2x2, Layers, Plus, Palette,
+  Clapperboard, Images, Grid2x2, Layers, Plus, Palette, Volume2,
   UserCheck, UserPen, UserPlus, Users,
 } from 'lucide-react'
 import Avatar from '../components/community/Avatar'
@@ -21,6 +21,7 @@ import MemeSkeletonGrid from '../components/memes/MemeSkeletonGrid'
 import MemeUrlFetcher from '../components/memes/MemeUrlFetcher'
 import RegionOnboarding from '../components/memes/RegionOnboarding'
 import SavedCollectionsTab from '../components/memes/SavedCollectionsTab'
+import SoundFxTab from '../components/memes/SoundFxTab'
 import MysteryMemeCard from '../components/memes/MysteryMemeCard'
 import MemeDeck from '../components/memes/MemeDeck'
 import GachaModal from '../components/memes/GachaModal'
@@ -474,7 +475,7 @@ function SharedStickerDetail({ shareId, notify }) {
   )
 }
 
-const VALID_TABS = new Set(['community', 'memes', 'saved', 'creators', 'following', 'mine'])
+const VALID_TABS = new Set(['community', 'memes', 'sfx', 'saved', 'creators', 'following', 'mine'])
 function VirtualizedMemeGrid({ items, busyId, likedMemeIds, ...actions }) {
   const listRef = useRef(null)
   const impressions = useRef(new Set())
@@ -638,7 +639,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   }
 
   const loadCommunityData = useCallback(async (force = false) => {
-    if (shareId || tab === 'memes' || tab === 'saved') return
+    if (shareId || tab === 'memes' || tab === 'sfx' || tab === 'saved') return
     const cache = communityCacheRef.current
     const bucket = tab === 'mine' ? 'mine' : 'public'
     const uid = user?.uid || ''
@@ -692,14 +693,14 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   }, [shareId, tab, user?.uid])
 
   useEffect(() => {
-    if (shareId || tab === 'memes' || tab === 'saved') return
+    if (shareId || tab === 'memes' || tab === 'sfx' || tab === 'saved') return
     if (authReady || tab === 'community' || tab === 'creators') loadCommunityData()
     return () => { communityRequest.current++ }
   }, [authReady, shareId, tab, loadCommunityData])
 
   const refreshing = tab === 'memes' ? memeRefreshing || memesLoading : loading
   const refresh = tab === 'memes' ? refreshMemes : () => loadCommunityData(true)
-  const canRefresh = !shareId && tab !== 'saved' && (user || !['mine', 'following'].includes(tab))
+  const canRefresh = !shareId && tab !== 'saved' && tab !== 'sfx' && (user || !['mine', 'following'].includes(tab))
   const pull = usePullRefresh(Boolean(canRefresh && !refreshing && !viewer), refresh)
 
   useEffect(() => {
@@ -784,9 +785,10 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   async function downloadApiMeme(meme) {
     if (meme.videoUrl) {
       recordTasteEvent(meme.tags || [], TASTE_DELTAS.download)
+      const isGif = meme.mediaType === 'gif' || /\.gif(\?|$)/i.test(meme.videoUrl)
       const link = document.createElement('a')
-      link.href = meme.videoUrl
-      link.download = outputName(meme.title, 'mp4')
+      link.href = meme.proxyVideoUrl || meme.videoUrl
+      link.download = outputName(meme.title, isGif ? 'gif' : 'mp4')
       link.target = '_blank'
       link.rel = 'noopener noreferrer'
       link.click()
@@ -1042,6 +1044,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         <div className="shared-tabs" role="tablist" aria-label="Community sections">
           {[
             ['memes', 'Explore', Flame],
+            ['sfx', 'Sound FX', Volume2],
             ['community', 'Gallery', Images],
             ['saved', 'Saved', Bookmark],
             ['creators', 'Creators', Trophy],
@@ -1073,7 +1076,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
           })}
         </div>
 
-        {tab !== 'memes' && tab !== 'saved' && (
+        {tab !== 'memes' && tab !== 'sfx' && tab !== 'saved' && (
           <label className="shared-search">
             <Search size={18} />
             <input
@@ -1261,11 +1264,15 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         </>
       )}
 
+      {tab === 'sfx' && (
+        <SoundFxTab prefs={memePrefs} notify={tool?.notify} onOpenPrefs={() => setShowOnboarding(true)} />
+      )}
+
       {tab === 'saved' && (
         <SavedCollectionsTab notify={tool?.notify} />
       )}
 
-      {communityError && !['memes', 'saved'].includes(tab) && (
+      {communityError && !['memes', 'sfx', 'saved'].includes(tab) && (
         <div className="shared-empty" role="alert">
           <h2>Couldn’t load community posts</h2>
           <button type="button" className="secondary" onClick={refresh}>Try again</button>

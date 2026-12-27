@@ -162,3 +162,57 @@
   .discover .meme-v3-actions button { min-height: 44px; }
   .discover .shared-grid { grid-template-columns: 1fr; }
 }
+
+.sfx-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+.sfx-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.sfx-card:hover { border-color: var(--outline); }
+.sfx-card.is-playing { border-color: var(--accent); }
+.sfx-play-btn, .sfx-dl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.sfx-play-btn {
+  width: 44px;
+  height: 44px;
+  background: var(--text);
+  color: var(--bg);
+  border: none;
+}
+.sfx-card.is-playing .sfx-play-btn { background: var(--accent); color: var(--bg); }
+.sfx-dl-btn {
+  width: 38px;
+  height: 38px;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.sfx-dl-btn:hover { color: var(--accent); border-color: var(--accent); background: var(--raised); }
+.sfx-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.sfx-title { font-size: .95rem; font-weight: 660; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sfx-meta { display: flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sfx-progress { height: 4px; border-radius: 99px; background: var(--raised); overflow: hidden; }
+.sfx-progress span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .12s linear; }
+@media (max-width: 560px) {
+  .sfx-grid { grid-template-columns: 1fr; gap: 10px; }
+}
+

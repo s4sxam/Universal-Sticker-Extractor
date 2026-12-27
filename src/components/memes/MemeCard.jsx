@@ -101,7 +101,7 @@ export default function MemeCard({
               }}
             />
           )}
-          {video && <span className="clip-tag"><Play size={13} fill="currentColor" />{meme.duration ? Math.floor(meme.duration / 60) + ':' + String(meme.duration % 60).padStart(2, '0') : 'Video'}</span>}
+          {video && <span className="clip-tag"><Play size={13} fill="currentColor" />{meme.mediaType === 'gif' ? 'GIF' : meme.duration ? Math.floor(meme.duration / 60) + ':' + String(meme.duration % 60).padStart(2, '0') : 'Video'}</span>}
         </button>
         {onDismiss && (
           <button

@@ -474,7 +474,7 @@ export async function fetchCreatorPublicStickers(uid, includeUnlisted = false) {
   }
 }
 
-export async function fetchPopularMemesApi(options = {}, signal) {
+async function fetchFeedApi(endpoint, options = {}, signal, errorLabel = 'feed') {
   const {
     category = 'all',
     q = '',
@@ -496,7 +496,7 @@ export async function fetchPopularMemesApi(options = {}, signal) {
   const usePost = excludeIds.length > 0 || recentIds.length > 0
   let response
   if (usePost) {
-    response = await fetch('/api/memes', {
+    response = await fetch(endpoint, {
       method: 'POST',
       signal,
       headers: {
@@ -537,12 +537,12 @@ export async function fetchPopularMemesApi(options = {}, signal) {
     if (refresh) params.set('refresh', '1')
     if (taste) params.set('taste', taste)
     if (exclude) params.set('exclude', exclude)
-    response = await fetch('/api/memes?' + params.toString(), {
+    response = await fetch(endpoint + '?' + params.toString(), {
       signal,
       headers: { Accept: 'application/json' },
     })
   }
-  if (!response.ok) throw new Error('Could not load popular memes feed right now.')
+  if (!response.ok) throw new Error(`Could not load ${errorLabel} right now.`)
   const data = await response.json()
   return {
     items: Array.isArray(data?.items) ? data.items : [],
@@ -552,8 +552,21 @@ export async function fetchPopularMemesApi(options = {}, signal) {
     unseenRemaining: Number(data?.unseenRemaining ?? 0),
     totalEstimate: Number(data?.totalEstimate || data?.total || 0),
     mixSummary: data?.mixSummary || {},
+    categoryCounts: data?.categoryCounts || {},
     detectedMode: data?.detectedMode || mode,
   }
+}
+
+export function fetchPopularMemesApi(options = {}, signal) {
+  return fetchFeedApi('/api/memes', options, signal, 'popular memes feed')
+}
+
+export function fetchVideoMemesApi(options = {}, signal) {
+  return fetchFeedApi('/api/video-memes', options, signal, 'video memes feed')
+}
+
+export function fetchSoundFxApi(options = {}, signal) {
+  return fetchFeedApi('/api/sound-fx', options, signal, 'sound FX feed')
 }
 
 export async function fetchMemeFromUrlApi(url, signal) {

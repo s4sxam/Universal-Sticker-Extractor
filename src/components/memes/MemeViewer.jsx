@@ -43,9 +43,14 @@ export default function MemeViewer({ items, initialId, onClose, onDownload, onSh
     if (event.key === 'ArrowLeft') step(-1)
   }
 
-  const isVideo = Boolean(item?.videoUrl)
+  const isGif = item?.mediaType === 'gif' || /\.gif(\?|$)/i.test(item?.videoUrl || '')
+  const isVideo = Boolean(item?.videoUrl) && !isGif
   const hidden = safeMode && item?.sensitive && !revealed
-  const sources = [...new Set([item?.proxyUrl, item?.previewProxyUrl, item?.imageUrl].filter(Boolean))]
+  const sources = [...new Set(
+    isGif
+      ? [item?.proxyVideoUrl, item?.proxyUrl, item?.previewProxyUrl, item?.imageUrl]
+      : [item?.proxyUrl, item?.previewProxyUrl, item?.imageUrl]
+  )].filter(Boolean)
   const preview = item?.previewProxyUrl || item?.imageUrl
   return (
     <dialog ref={dialog} className="meme-viewer" aria-label="Meme viewer"

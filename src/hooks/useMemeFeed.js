@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchPopularMemesApi } from '../services/creatorOps'
+import { fetchPopularMemesApi, fetchVideoMemesApi } from '../services/creatorOps'
 import { loadTasteProfile, serializeTasteWeights } from '../services/tasteProfile'
 
 const SNAPSHOT = 'sticker-meme-feed-snap-v2'
@@ -47,8 +47,10 @@ export default function useMemeFeed({ active, category, query, mode, prefs, hidd
     const recentIds = refresh && !query ? previous.items.slice(0, 40).map(item => item.id) : []
     const seed = more ? previous.seed : Date.now().toString()
     try {
-      const data = await fetchPopularMemesApi({
-        ...params, limit: 20, seed, refresh, cursor: more ? previous.nextCursor : '',
+      const fetcher = params.category === 'videos' ? fetchVideoMemesApi : fetchPopularMemesApi
+      const reqParams = params.category === 'videos' ? { ...params, category: 'all' } : params
+      const data = await fetcher({
+        ...reqParams, limit: 20, seed, refresh, cursor: more ? previous.nextCursor : '',
         taste: serializeTasteWeights(profile),
         recentIds, excludeIds: [...existing.map(item => item.id), ...profile.hiddenIds],
       }, controller.signal)
