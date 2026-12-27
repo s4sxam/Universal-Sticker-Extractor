@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Download, Flame, Sparkles, Trophy, UserCheck, UserPlus } from 'lucide-react'
+import MemeViewer from '../memes/MemeViewer'
 import Avatar from '../community/Avatar'
 import HoloStickerCard from '../ui/HoloStickerCard'
 import { useAuth } from '../../firebase/auth'
@@ -20,6 +21,7 @@ import '../../styles/shared.css'
 export default function CommunitySpotlight({ tool }) {
   const navigate = useNavigate()
   const { user, profile, signInWithGoogle, refreshProfile } = useAuth()
+  const [viewer, setViewer] = useState(null)
   const [memes, setMemes] = useState([])
   const [creators, setCreators] = useState([])
   const [followingIds, setFollowingIds] = useState(() => new Set())
@@ -140,9 +142,10 @@ export default function CommunitySpotlight({ tool }) {
             {memes.map(item => (
               <li key={item.id}>
                 <HoloStickerCard className="shared-card" maxTilt={5}>
-                  <div className="shared-card-media meme-api-media">
+                  <button type="button" className="shared-card-media meme-api-media" style={{ width: '100%' }}
+                    aria-label={'View ' + item.title} onClick={() => setViewer(item.id)}>
                     <img src={item.previewProxyUrl || item.proxyUrl} alt={item.title} loading="lazy" referrerPolicy="no-referrer" />
-                  </div>
+                  </button>
                   <div className="shared-card-body">
                     <strong className="shared-card-title" dir="auto">{item.title}</strong>
                     <div className="shared-card-stats">
@@ -164,6 +167,9 @@ export default function CommunitySpotlight({ tool }) {
           </ul>
         </div>
       )}
+
+      {viewer && <MemeViewer items={memes} initialId={viewer} onClose={() => setViewer(null)}
+        onDownload={downloadMeme} onStudio={remixMeme} />}
 
       {creators.length > 0 && (
         <div className="spotlight-block">

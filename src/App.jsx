@@ -16,7 +16,7 @@ import useInstall from './pwa/useInstall'
 import { preferredLanguage, setLanguage, translate } from './i18n/t'
 import { metaTags, pageSchema } from './data/schema'
 import useZipExtractor from './hooks/useZipExtractor'
-import { FirebaseProvider } from './firebase/auth'
+import { CommunityProvider } from './firebase/auth'
 import ErrorBoundary from './components/ErrorBoundary'
 import useBottomBarsOffset from './fx/useBottomBarsOffset'
 import { emit } from './fx/fxBus'
@@ -125,7 +125,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MotionConfig reducedMotion="user">
-        <FirebaseProvider>
+        <CommunityProvider>
         <SiteHeader
           install={install}
           notify={tool.notify}
@@ -180,7 +180,7 @@ export default function App() {
         <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {tool.toast?.message || ''}
         </div>
-        </FirebaseProvider>
+        </CommunityProvider>
       </MotionConfig>
     </ErrorBoundary>
   )

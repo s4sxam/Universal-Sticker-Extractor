@@ -4,7 +4,7 @@ import { isFxEnabled } from '../../fx/flags'
 import { playClack, playPop } from '../../fx/sound'
 import { burst } from '../../fx/burst'
 
-export default function GachaModal({ items = [], onClose, onSave, onStudio }) {
+export default function GachaModal({ items = [], onClose, onSave, onStudio, onOpen }) {
   const dialogRef = useRef(null)
   const [spinning, setSpinning] = useState(false)
   const [picked, setPicked] = useState(null)
@@ -125,15 +125,17 @@ export default function GachaModal({ items = [], onClose, onSave, onStudio }) {
         <div className="gacha-result">
           {picked ? (
             <div className="gacha-capsule-open">
-              <img src={picked.previewProxyUrl || picked.proxyUrl} alt={picked.title} referrerPolicy="no-referrer" />
+              <button type="button" aria-label={'View ' + picked.title} onClick={() => onOpen(picked)}>
+                <img src={picked.previewProxyUrl || picked.proxyUrl} alt={picked.title} referrerPolicy="no-referrer" />
+              </button>
               <strong dir="auto">{picked.title}</strong>
               <div className="gacha-actions">
                 {onSave && (
-                  <button type="button" className="secondary" onClick={() => onSave(picked)}>
+                  <button type="button" className="secondary" onClick={() => { onClose(); onSave(picked) }}>
                     <Bookmark size={14} /> Save
                   </button>
                 )}
-                {onStudio && (
+                {onStudio && !picked.videoUrl && (
                   <button type="button" className="primary" onClick={() => { onClose(); onStudio(picked) }}>
                     <Sparkles size={14} /> Studio
                   </button>

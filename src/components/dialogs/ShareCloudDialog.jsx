@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom'
 import { Check, Copy, ExternalLink, Globe, LoaderCircle, Lock, Share2 } from 'lucide-react'
 import { useAuth } from '../../firebase/auth'
 import { BLUEPRINT_LIMITS, publishSharedSticker } from '../../services/cloudShareOps'
+import { canCopyPng, copyPng, shareableFile } from '../../services/shareOps'
+import { convertImage } from '../../services/imageOps'
+import { saveFile } from '../../services/sheetOps'
 import { celebrateStickers } from '../../utils/celebrate'
 import Panel from './Panel'
 import '../../styles/shared.css'
@@ -32,6 +35,29 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
   const shareUrl = shared ? window.location.origin + '/share/' + shared.id : ''
   const previewSrc = shared?.previewDataUrl || item?.url || ''
 
+  const file = item?.blob && shareableFile(item)
+  const isVideo = item?.type === 'video'
+  const canPublish = item?.blob && !isVideo
+  const link = item?.sourceUrl
+
+  async function send(action) {
+    setError('')
+    try {
+      if (action === 'copy') {
+        await navigator.clipboard.writeText(link)
+        notify?.('Original link copied.')
+      } else if (action === 'image') {
+        await copyPng(item.blob, blob => convertImage(blob, { type: 'image/png' }))
+        notify?.('Image copied.')
+      } else {
+        await navigator.share(file ? { files: [file], title } : { url: link, title })
+      }
+      item.onShared?.()
+    } catch (err) {
+      if (err.name !== 'AbortError') setError('Couldn’t share directly. Save the file or copy the link below.')
+    }
+  }
+
   async function submit(event) {
     event.preventDefault()
     if (busy || !user || !item?.blob) return
@@ -53,8 +79,9 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
       })
       if (!controller.signal.aborted) {
         setShared(result)
+        item.onShared?.()
         celebrateStickers()
-        notify?.('Sticker shared online.')
+        notify?.('Published to the community.')
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -79,23 +106,41 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
   }
 
   return (
-    <Panel title="Share sticker online" onClose={onClose}>
+    <Panel title={isVideo ? 'Share video' : 'Share'} onClose={onClose}>
       {previewSrc && (
         <div className="inspect-preview checker">
           {item?.type === 'video' && !shared ? (
-            <video src={previewSrc} muted playsInline autoPlay loop />
+            <video src={previewSrc} controls muted playsInline autoPlay loop />
           ) : (
             <img src={previewSrc} alt={title || 'Sticker preview'} />
           )}
         </div>
       )}
 
-      {!authReady ? (
+      {!shared && <>
+        <div className="guest-share">
+          {navigator.share && (file || link) && <button type="button" className="primary" onClick={() => send('native')}>
+            <Share2 size={16} /> Share to apps
+          </button>}
+          {link && <button type="button" className="secondary" onClick={() => send('copy')}>
+            <Copy size={16} /> Copy link
+          </button>}
+          {!isVideo && item?.blob && canCopyPng() && <button type="button" className="secondary" onClick={() => send('image')}>
+            <Copy size={16} /> Copy image
+          </button>}
+          {item?.blob && <button type="button" className="secondary" onClick={() => saveFile(item.blob, item.name)}>
+            Save file
+          </button>}
+        </div>
+        {error && <p role="alert" className="share-error">{error}</p>}
+        {error && link && <input aria-label="Original link" readOnly value={link} onFocus={e => e.target.select()} />}
+      </>}
+      {!canPublish ? null : !authReady ? (
         <p role="status">Checking account…</p>
       ) : !user ? (
         <div className="share-signin-card">
-          <h3>Sign in with Google to share</h3>
-          <p>Create a shareable link or publish your sticker to the community gallery. Your local files stay private unless you choose to publish.</p>
+          <h3>Publish to the community</h3>
+          <p>Sign in to publish an image or create an unlisted link.</p>
           <button type="button" className="primary" disabled={signingIn} onClick={signInWithGoogle}>
             {signingIn ? <><LoaderCircle size={17} className="spin" /> Signing in…</> : 'Continue with Google'}
           </button>
@@ -103,7 +148,7 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
         </div>
       ) : shared ? (
         <div className="share-link-box">
-          <h3>Your sticker is live</h3>
+          <h3>Your post is live</h3>
           <p>
             {shared.visibility === 'public'
               ? 'Anyone can view it in the community gallery or via your link.'
@@ -119,7 +164,7 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
             <Link className="secondary" to={'/share/' + shared.id} onClick={onClose}>
               <ExternalLink size={16} /> Open page
             </Link>
-            <Link className="secondary" to="/shared" onClick={onClose}>
+            <Link className="secondary" to="/shared?tab=community" onClick={onClose}>
               View shared stickers
             </Link>
           </div>
@@ -141,7 +186,7 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
           </div>
 
           <label>
-            Sticker title
+            Title
             <input
               type="text"
               required
@@ -185,8 +230,6 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
               <option value="unlisted">Unlisted · Only people with the link</option>
             </select>
           </label>
-
-          {error && <p role="alert">{error}</p>}
 
           <div className="panel-actions">
             <button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button>

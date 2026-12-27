@@ -24,7 +24,9 @@ function renderBody(path) {
 
 export async function render(path) {
   const siteOrigin = getOrigin()
-  const isDynamicRoute = path === '/share' || path === '/creator'
+  // The tab, category, search, and local preferences determine the first feed.
+  // Only its metadata is static, as on individual share and creator pages.
+  const isDynamicRoute = path === '/shared' || path === '/share' || path === '/creator'
   const [body, schema] = await Promise.all([
     isDynamicRoute ? '' : renderBody(path),
     pageSchema(path, siteOrigin),

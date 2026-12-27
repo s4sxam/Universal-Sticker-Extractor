@@ -10,6 +10,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore'
+import { createProfile, getCreator, listPosts, resultOf, setRelation, supabase } from './supabase.js'
 import { db } from '../firebase/config.js'
 import { handleFirestoreError, OperationType } from '../firebase/errors.js'
 import { canEncodeWebp, compressToLimit, convertImage } from './imageOps.js'
@@ -75,6 +76,7 @@ export async function prepareAvatarDataUrl(file, signal) {
 
 export async function fetchCreatorProfile(uid) {
   if (!uid || !/^[a-zA-Z0-9_-]+$/.test(uid)) return null
+  if (supabase) return getCreator('uid', uid)
   const path = 'creators/' + uid
   try {
     const snap = await getDoc(doc(db, 'creators', uid))
@@ -87,6 +89,11 @@ export async function fetchCreatorProfile(uid) {
 export async function fetchCreatorByHandleOrId(handleOrId) {
   const raw = String(handleOrId || '').trim()
   if (!raw) return null
+  if (supabase) {
+    const handle = raw.replace(/^@/, '').toLowerCase()
+    if (/^[a-z0-9_]{3,24}$/.test(handle)) return getCreator('usernameLower', handle)
+    return /^[a-f0-9-]{36}$/i.test(raw) ? fetchCreatorProfile(raw) : null
+  }
   if (raw.startsWith('@') || (!raw.includes('-') && raw.length <= 24 && /^[a-zA-Z0-9_]+$/.test(raw))) {
     const lower = raw.replace(/^@+/, '').toLowerCase()
     if (/^[a-z0-9_]{3,24}$/.test(lower)) {
@@ -111,6 +118,12 @@ export async function checkUsernameAvailable(username, currentUid) {
   const clean = sanitizeUsernameInput(username)
   if (clean.length < CREATOR_LIMITS.USERNAME_MIN) return { available: false, reason: 'Use at least 3 characters (letters, numbers, _).' }
   const lower = clean.toLowerCase()
+  if (supabase) {
+    const existing = await getCreator('usernameLower', lower)
+    return !existing || existing.uid === currentUid
+      ? { available: true, username: clean }
+      : { available: false, reason: 'That @username is already taken.' }
+  }
   const path = 'usernames/' + lower
   try {
     const snap = await getDoc(doc(db, 'usernames', lower))
@@ -135,6 +148,7 @@ export async function ensureCreatorProfile(firebaseUser) {
   const validAvatar = avatarUrl && CREATOR_LIMITS.AVATAR_PATTERN.test(avatarUrl) ? avatarUrl : ''
 
   const baseSeed = suggestUsername(firebaseUser.email?.split('@')[0] || displayName, uid)
+  if (supabase) return createProfile(firebaseUser, baseSeed, displayName, validAvatar)
   for (let attempt = 0; attempt < 4; attempt++) {
     const suffix = attempt === 0 ? '' : String(Math.floor(10 + Math.random() * 89))
     const username = (baseSeed.slice(0, CREATOR_LIMITS.USERNAME_MAX - suffix.length) + suffix)
@@ -213,6 +227,12 @@ export async function saveCreatorProfile({
   }
 
   const existing = currentProfile || await fetchCreatorProfile(uid)
+  if (supabase) {
+    const values = { username: cleanUsername, displayName: cleanName, bio: cleanBio, specialty: cleanSpecialty, avatarUrl: cleanAvatar }
+    const table = supabase.from('sticker_creators')
+    const query = existing ? table.update(values).eq('uid', uid) : table.insert(values)
+    return resultOf(query.select().single())
+  }
   const oldLower = existing?.usernameLower || ''
   const usernameChanged = oldLower !== usernameLower
 
@@ -301,6 +321,10 @@ export async function saveCreatorProfile({
 
 export async function fetchFollowingIds(uid) {
   if (!uid || !/^[a-zA-Z0-9_-]+$/.test(uid)) return new Set()
+  if (supabase) {
+    const rows = await resultOf(supabase.from('sticker_follows').select('creatorId').eq('followerId', uid))
+    return new Set(rows.map(row => row.creatorId))
+  }
   const path = 'creators/' + uid + '/following'
   try {
     const snap = await getDocs(query(collection(db, 'creators', uid, 'following'), limit(100)))
@@ -322,6 +346,7 @@ export async function toggleFollowCreator({ user, myProfile, targetCreatorId, cu
     await ensureCreatorProfile(user)
   }
 
+  if (supabase) return setRelation('sticker_follows', 'creatorId', targetCreatorId, !currentlyFollowing)
   const followerRef = doc(db, 'creators', targetCreatorId, 'followers', uid)
   const followingRef = doc(db, 'creators', uid, 'following', targetCreatorId)
   const targetCreatorRef = doc(db, 'creators', targetCreatorId)
@@ -357,6 +382,13 @@ export async function toggleFollowCreator({ user, myProfile, targetCreatorId, cu
 }
 
 export async function fetchCreatorDirectory(publicStickers = []) {
+  const creatorDocs = supabase
+    ? await resultOf(supabase.from('sticker_creators').select('*').order('followersCount', { ascending: false }).limit(48))
+    : await firebaseDirectory()
+  return rankCreators(publicStickers, creatorDocs)
+}
+
+async function firebaseDirectory() {
   const path = 'creators'
   let creatorDocs = []
   try {
@@ -368,6 +400,10 @@ export async function fetchCreatorDirectory(publicStickers = []) {
     handleFirestoreError(error, OperationType.LIST, path)
   }
 
+  return creatorDocs
+}
+
+function rankCreators(publicStickers, creatorDocs) {
   const byId = new Map()
   for (const c of creatorDocs) {
     byId.set(c.uid, {
@@ -423,6 +459,7 @@ export async function fetchCreatorDirectory(publicStickers = []) {
 
 export async function fetchCreatorPublicStickers(uid, includeUnlisted = false) {
   if (!uid || !/^[a-zA-Z0-9_-]+$/.test(uid)) return []
+  if (supabase) return listPosts({ owner: uid, includeUnlisted })
   const path = 'sharedStickers'
   try {
     const q = includeUnlisted
@@ -446,15 +483,17 @@ export async function fetchPopularMemesApi(options = {}, signal) {
     limit = 20,
     regions = [],
     langs = [],
+    topics = [],
     includeInternational = true,
     intlRatio = 0.35,
     seed = '',
     refresh = false,
     taste = '',
     exclude = '',
-    excludeIds = null,
+    excludeIds = [],
+    recentIds = [],
   } = options
-  const usePost = Array.isArray(excludeIds) && excludeIds.length > 0
+  const usePost = excludeIds.length > 0 || recentIds.length > 0
   let response
   if (usePost) {
     response = await fetch('/api/memes', {
@@ -472,12 +511,14 @@ export async function fetchPopularMemesApi(options = {}, signal) {
         limit,
         regions: regions?.length ? regions.join(',') : '',
         langs: langs?.length ? langs.join(',') : '',
+        topics: topics.join(','),
         intl: includeInternational === false ? '0' : '1',
         intlRatio: String(intlRatio),
         seed,
         refresh: Boolean(refresh),
         taste,
         excludeIds: excludeIds.slice(-2000),
+        recentIds: recentIds.slice(0, 40),
       }),
     })
   } else {
@@ -489,6 +530,7 @@ export async function fetchPopularMemesApi(options = {}, signal) {
     if (limit) params.set('limit', String(limit))
     if (regions?.length) params.set('regions', regions.join(','))
     if (langs?.length) params.set('langs', langs.join(','))
+    if (topics.length) params.set('topics', topics.join(','))
     params.set('intl', includeInternational === false ? '0' : '1')
     params.set('intlRatio', String(intlRatio))
     if (seed) params.set('seed', seed)
@@ -545,7 +587,7 @@ export async function fetchMemeImageBlob(item, signal) {
   const src = item?.proxyUrl || item?.imageUrl
   if (!src) throw new Error('Meme image URL unavailable.')
   let response = await fetch(src, { signal })
-  if (response.status === 413 && item.previewProxyUrl) {
+  if (!response.ok && item.previewProxyUrl && src !== item.previewProxyUrl) {
     await response.body?.cancel().catch(() => {})
     response = await fetch(item.previewProxyUrl, { signal })
   }

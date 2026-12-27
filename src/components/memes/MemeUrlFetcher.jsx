@@ -357,7 +357,7 @@ export default function MemeUrlFetcher({
                       <Bookmark size={15} /> Save
                     </button>
                   )}
-                  {onShareBlob && !isVideo && (
+                  {onShareBlob && (
                     <button type="button" className="secondary" onClick={() => onShareBlob(result.blob)}>
                       <Share2 size={15} /> Share
                     </button>

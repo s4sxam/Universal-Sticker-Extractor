@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Download, Share2, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react'
+import '../../styles/meme-viewer.css'
+
+export default function MemeViewer({ items, initialId, onClose, onDownload, onShare, onStudio, safeMode = true }) {
+  const dialog = useRef(null)
+  const touch = useRef(null)
+  const [selected, setSelected] = useState(initialId)
+  const index = items.findIndex(item => item.id === selected)
+  const item = items[index]
+  const [zoom, setZoom] = useState(false)
+  const [revealed, setRevealed] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [loaded, setLoaded] = useState(false)
+
+  useEffect(() => {
+    const element = dialog.current
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    element.showModal()
+    return () => {
+      element.close()
+      document.body.style.overflow = overflow
+    }
+  }, [])
+
+  function step(amount) {
+    const next = items[index + amount]
+    if (!next) return
+    setSelected(next.id)
+    setFailed(false)
+    setAttempt(0)
+    setLoaded(false)
+    setRevealed(false)
+    setZoom(false)
+  }
+
+  function onKey(event) {
+    event.stopPropagation()
+    if (event.target.tagName === 'VIDEO' || zoom) return
+    if (event.key === 'ArrowRight') step(1)
+    if (event.key === 'ArrowLeft') step(-1)
+  }
+
+  const isVideo = Boolean(item?.videoUrl)
+  const hidden = safeMode && item?.sensitive && !revealed
+  const sources = [...new Set([item?.proxyUrl, item?.previewProxyUrl, item?.imageUrl].filter(Boolean))]
+  const preview = item?.previewProxyUrl || item?.imageUrl
+  return (
+    <dialog ref={dialog} className="meme-viewer" aria-label="Meme viewer"
+      onCancel={e => { e.preventDefault(); onClose() }}
+      onKeyDown={onKey}
+      onClick={e => { if (e.target === dialog.current) onClose() }}>
+      <div className="viewer-shell">
+        <header>
+          <div>
+            <strong dir="auto">{item?.title || 'Meme unavailable'}</strong>
+            <span>{item?.source} {items.length > 1 && ' · ' + (index + 1) + ' / ' + items.length}</span>
+          </div>
+          {!isVideo && !hidden && !failed && (
+            <button type="button" onClick={() => setZoom(!zoom)} aria-label={zoom ? 'Fit to screen' : 'Zoom in'}>
+              {zoom ? <ZoomOut /> : <ZoomIn />}
+            </button>
+          )}
+          <button type="button" onClick={onClose} aria-label="Close viewer" autoFocus><X /></button>
+        </header>
+        <div className="viewer-stage"
+          onTouchStart={e => { touch.current = !zoom && e.touches.length === 1 ? e.touches[0] : null }}
+          onTouchEnd={e => {
+            if (!touch.current) return
+            const dx = e.changedTouches[0].clientX - touch.current.clientX
+            const dy = e.changedTouches[0].clientY - touch.current.clientY
+            if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx > 0 ? -1 : 1)
+            touch.current = null
+          }}>
+          {!item || failed ? (
+            <p role="status">This media is unavailable. {item?.postUrl && <a href={item.postUrl} target="_blank" rel="noreferrer">Open original</a>}</p>
+          ) : hidden ? (
+            <button type="button" onClick={() => setRevealed(true)}>Tap to reveal</button>
+          ) : isVideo ? (
+            <video key={item.id} src={item.videoUrl} poster={preview} aria-label={item.title} playsInline
+              autoPlay muted controls loop onError={() => setFailed(true)} />
+          ) : (
+            <div className={zoom ? 'viewer-image zoomed' : 'viewer-image'} key={item.id}>
+              {!loaded && item.previewProxyUrl && item.previewProxyUrl !== sources[attempt] &&
+                <img className="viewer-preview" src={item.previewProxyUrl} alt="" aria-hidden="true" />}
+              <img src={sources[attempt]} alt={item.title} referrerPolicy="no-referrer"
+                className={loaded ? 'is-loaded' : 'is-loading'} fetchpriority="high"
+                onClick={() => setZoom(!zoom)} onLoad={() => setLoaded(true)}
+                onError={() => attempt + 1 < sources.length ? setAttempt(attempt + 1) : setFailed(true)} />
+            </div>
+          )}
+        </div>
+        <footer>
+          {items.length > 1 && <button type="button" onClick={() => step(-1)} disabled={index < 1} aria-label="Previous meme"><ChevronLeft /></button>}
+          <div>
+            {!hidden && item && <>
+              {onDownload && <button type="button" onClick={() => onDownload(item)} aria-label="Download"><Download /><span>Download</span></button>}
+              {onStudio && !isVideo && <button type="button" onClick={() => { onClose(); onStudio(item) }} aria-label="Edit in Studio"><Sparkles /><span>Studio</span></button>}
+              {onShare && <button type="button" className="viewer-share" onClick={() => { onClose(); onShare(item) }} aria-label="Share meme"><Share2 /><span>Share</span></button>}
+            </>}
+          </div>
+          {items.length > 1 && <button type="button" onClick={() => step(1)} disabled={index + 1 >= items.length} aria-label="Next meme"><ChevronRight /></button>}
+        </footer>
+      </div>
+    </dialog>
+  )
+}

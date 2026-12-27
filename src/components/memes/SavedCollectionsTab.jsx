@@ -16,9 +16,11 @@ import { fetchMemeImageBlob } from '../../services/creatorOps'
 import { outputName } from '../../services/renameOps'
 import { saveFile } from '../../services/sheetOps'
 import { celebrateStickers } from '../../utils/celebrate'
+import MemeViewer from './MemeViewer'
 import FridgeWall from './FridgeWall'
 
 function SavedItemCard({ item, onRemove, onOpenStudio, busy }) {
+  const [viewing, setViewing] = useState(false)
   const [previewUrl, setPreviewUrl] = useState('')
 
   useEffect(() => {
@@ -32,13 +34,14 @@ function SavedItemCard({ item, onRemove, onOpenStudio, busy }) {
 
   return (
     <li className="shared-card saved-item-card">
-      <div className="shared-card-media">
+      {viewing && <MemeViewer items={[{ ...item, proxyUrl: previewUrl }]} initialId={item.id} onClose={() => setViewing(false)} />}
+      <button type="button" className="shared-card-media" aria-label={'View ' + item.title} onClick={() => setViewing(true)}>
         {previewUrl ? (
           <img src={previewUrl} alt={item.title} loading="lazy" referrerPolicy="no-referrer" />
         ) : (
           <Bookmark size={28} />
         )}
-      </div>
+      </button>
       <div className="shared-card-body">
         <strong className="shared-card-title" dir="auto">{item.title}</strong>
         <div className="saved-item-meta">
@@ -47,9 +50,9 @@ function SavedItemCard({ item, onRemove, onOpenStudio, busy }) {
           {item.tags?.length > 0 && <><span>·</span><span dir="auto">#{item.tags[0]}</span></>}
         </div>
         <div className="shared-card-actions">
-          <button type="button" disabled={busy} onClick={() => onOpenStudio(item)}>
-            <Sparkles size={15} /> Studio
-          </button>
+          {item.videoUrl
+            ? <button type="button" onClick={() => setViewing(true)}>Play video</button>
+            : <button type="button" disabled={busy} onClick={() => onOpenStudio(item)}><Sparkles size={15} /> Studio</button>}
           <button
             type="button"
             className="danger-btn"
@@ -176,6 +179,11 @@ export default function SavedCollectionsTab({ notify }) {
 
   async function resolveItemBlob(item) {
     if (item.previewBlob instanceof Blob) return item.previewBlob
+    if (item.videoUrl) {
+      const response = await fetch(item.videoUrl)
+      if (!response.ok) throw new Error('Video is unavailable.')
+      return response.blob()
+    }
     return fetchMemeImageBlob({
       id: item.memeId || item.id,
       imageUrl: item.sourceUrl,
@@ -219,7 +227,7 @@ export default function SavedCollectionsTab({ notify }) {
       for (const item of filteredItems) {
         try {
           const blob = await resolveItemBlob(item)
-          const ext = blob.type.includes('webp') ? 'webp' : blob.type.includes('jpeg') ? 'jpg' : 'png'
+          const ext = blob.type.startsWith('video/') ? 'mp4' : blob.type.includes('webp') ? 'webp' : blob.type.includes('jpeg') ? 'jpg' : 'png'
           let name = outputName(item.title || `meme-${added + 1}`, ext)
           let idx = 2
           while (used.has(name)) {

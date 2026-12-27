@@ -61,7 +61,7 @@ export default function SiteFooter() {
 
           <div className="footer-col">
             <h2>Explore</h2>
-            <Link to="/shared">Community gallery</Link>
+            <Link to="/shared?tab=community">Community gallery</Link>
             <Link to="/shared?tab=memes">Popular memes</Link>
             <Link to="/shared?tab=creators">Top creators</Link>
             <Link to={exportPath}>Export stickers</Link>

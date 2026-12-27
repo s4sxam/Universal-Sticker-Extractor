@@ -12,6 +12,7 @@ import { resetTasteProfile } from '../../services/tasteProfile'
 export default function RegionOnboarding({
   initialPrefs,
   onSave,
+  onReset,
   onClose,
   uiLang = 'en',
   onUiLangChange,
@@ -99,6 +100,7 @@ export default function RegionOnboarding({
 
   function handleResetTaste() {
     resetTasteProfile()
+    onReset?.()
     notify?.('Local meme recommendations reset.')
   }
 

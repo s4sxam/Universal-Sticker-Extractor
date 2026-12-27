@@ -2,9 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
+import useMemeFeed from '../hooks/useMemeFeed'
+import usePullRefresh from '../hooks/usePullRefresh'
+import MemeViewer from '../components/memes/MemeViewer'
 import {
   ArrowLeft, ArrowUp, Bookmark, Check, Copy, Download, Flame, Globe, Heart, Link2, LoaderCircle, Lock, Pencil,
-  RefreshCw, Search, Share2, SlidersHorizontal, Sparkles, Trash2, TrendingUp, Trophy, Upload,
+  RefreshCw, Search, Share2, SlidersHorizontal, Sparkles, Trash2, Trophy, Upload,
+  Clapperboard, Images, Grid2x2, Layers, Plus, Palette,
   UserCheck, UserPen, UserPlus, Users,
 } from 'lucide-react'
 import Avatar from '../components/community/Avatar'
@@ -28,7 +32,7 @@ import { burst } from '../fx/burst'
 import { siteName } from '../data/pages'
 import { useAuth } from '../firebase/auth'
 import { formatPrefsBadge, loadMemePrefs } from '../services/regionMix'
-import { loadTasteProfile, recordTasteEvent, serializeTasteWeights, TASTE_DELTAS } from '../services/tasteProfile'
+import { loadTasteProfile, recordTasteEvent, TASTE_DELTAS } from '../services/tasteProfile'
 import {
   dataUrlToBlob,
   deleteSharedSticker,
@@ -46,7 +50,6 @@ import {
   fetchCreatorProfile,
   fetchFollowingIds,
   fetchMemeImageBlob,
-  fetchPopularMemesApi,
   toggleFollowCreator,
 } from '../services/creatorOps'
 import { convertImage } from '../services/imageOps'
@@ -54,6 +57,7 @@ import { outputName } from '../services/renameOps'
 import { canCopyPng, copyPng } from '../services/shareOps'
 import { saveFile } from '../services/sheetOps'
 import '../styles/shared.css'
+import '../styles/discover.css'
 
 function creatorUrl(ownerId, ownerUsername) {
   return ownerUsername ? '/creator/@' + ownerUsername : '/creator/' + ownerId
@@ -471,120 +475,42 @@ function SharedStickerDetail({ shareId, notify }) {
 }
 
 const VALID_TABS = new Set(['community', 'memes', 'saved', 'creators', 'following', 'mine'])
-const MEME_FEED_SNAP_KEY = 'sticker-meme-feed-snap-v1'
-
-function computeColumns(width) {
-  if (width >= 1120) return 4
-  if (width >= 760) return 3
-  if (width >= 480) return 2
-  return 2
-}
-
-function VirtualizedMemeGrid({
-  items,
-  busyId,
-  likedMemeIds,
-  safeMode,
-  onLike,
-  onDownload,
-  onStudio,
-  onShare,
-  onSave,
-  onDismiss,
-}) {
+function VirtualizedMemeGrid({ items, busyId, likedMemeIds, ...actions }) {
   const listRef = useRef(null)
-  const [cols, setCols] = useState(4)
-
+  const impressions = useRef(new Set())
+  const [layout, setLayout] = useState({ columns: 4, top: 0 })
   useEffect(() => {
     const el = listRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const update = () => setCols(computeColumns(el.clientWidth || window.innerWidth))
-    update()
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-
-  const rows = useMemo(() => {
-    const out = []
-    for (let i = 0; i < items.length; i += cols) {
-      out.push(items.slice(i, i + cols))
+    const update = () => {
+      const width = el.clientWidth
+      const columns = width >= 980 ? 4 : width >= 735 ? 3 : width >= 450 ? 2 : 1
+      const top = Math.round(el.getBoundingClientRect().top + window.scrollY)
+      setLayout(previous => previous.columns === columns && previous.top === top ? previous : { columns, top })
     }
-    return out
-  }, [items, cols])
-
-  const rowVirtualizer = useWindowVirtualizer({
-    count: rows.length,
-    estimateSize: () => 390,
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    observer.observe(document.body)
+    return () => observer.disconnect()
+  }, [])
+  const { columns, top } = layout
+  const rows = useWindowVirtualizer({
+    count: Math.ceil(items.length / columns),
+    estimateSize: () => (listRef.current?.clientWidth || 1080) / columns + 135,
     overscan: 3,
-    scrollMargin: listRef.current?.offsetTop ?? 0,
+    scrollMargin: top,
   })
 
-  if (items.length <= 100) {
-    return (
-      <ul className="meme-feed-grid" ref={listRef}>
-        {items.map((meme, idx) => (
-          <MemeCard
-            key={meme._feedKey || meme.id}
-            meme={meme}
-            index={idx}
-            busy={busyId === meme.id}
-            liked={likedMemeIds.has(meme.id)}
-            safeMode={safeMode}
-            onLike={onLike}
-            onDownload={onDownload}
-            onStudio={onStudio}
-            onShare={onShare}
-            onSave={onSave}
-            onDismiss={onDismiss}
-          />
-        ))}
-      </ul>
-    )
-  }
-
   return (
-    <div
-      ref={listRef}
-      style={{
-        position: 'relative',
-        width: '100%',
-        height: `${rowVirtualizer.getTotalSize()}px`,
-      }}
-    >
-      {rowVirtualizer.getVirtualItems().map(vRow => {
-        const rowItems = rows[vRow.index] || []
-        const baseIdx = vRow.index * cols
+    <div ref={listRef} className="discover-grid" style={{ height: rows.getTotalSize() }}>
+      {rows.getVirtualItems().map(row => {
+        const start = row.index * columns
         return (
-          <ul
-            key={vRow.key}
-            className="meme-feed-grid"
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              width: '100%',
-              margin: 0,
-              paddingBottom: 16,
-              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-              transform: `translateY(${vRow.start - rowVirtualizer.options.scrollMargin}px)`,
-            }}
-          >
-            {rowItems.map((meme, offset) => (
-              <MemeCard
-                key={meme._feedKey || meme.id}
-                meme={meme}
-                index={baseIdx + offset}
-                busy={busyId === meme.id}
-                liked={likedMemeIds.has(meme.id)}
-                safeMode={safeMode}
-                onLike={onLike}
-                onDownload={onDownload}
-                onStudio={onStudio}
-                onShare={onShare}
-                onSave={onSave}
-                onDismiss={onDismiss}
-              />
+          <ul key={row.key} data-index={row.index} ref={rows.measureElement} className="meme-feed-grid"
+            style={{ '--columns': columns, transform: 'translateY(' + (row.start - top) + 'px)' }}>
+            {items.slice(start, start + columns).map((meme, offset) => (
+              <MemeCard key={meme.id} meme={meme} impressions={impressions.current} index={start + offset}
+                busy={busyId === meme.id} liked={likedMemeIds.has(meme.id)} {...actions} />
             ))}
           </ul>
         )
@@ -608,18 +534,22 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     dismissProfileSetup,
   } = useAuth()
 
-  const initialTab = VALID_TABS.has(searchParams.get('tab')) ? searchParams.get('tab') : 'community'
+  const initialTab = VALID_TABS.has(searchParams.get('tab')) ? searchParams.get('tab') : 'memes'
   const [tab, setTab] = useState(initialTab)
   const [communitySort, setCommunitySort] = useState('trending')
-  const [memeCategory, setMemeCategory] = useState('all')
+  const memeCategory = searchParams.get('category') || 'all'
+  function setMemeCategory(category) {
+    const next = new URLSearchParams(searchParams)
+    if (category === 'all') next.delete('category')
+    else next.set('category', category)
+    next.set('tab', 'memes')
+    setSearchParams(next, { replace: true })
+  }
   const [items, setItems] = useState([])
   const [creators, setCreators] = useState([])
-  const [apiMemes, setApiMemes] = useState([])
-  const [memeCursor, setMemeCursor] = useState(null)
-  const [memeHasMore, setMemeHasMore] = useState(false)
-  const [memeLoadingMore, setMemeLoadingMore] = useState(false)
+  const [viewer, setViewer] = useState(null)
+  const [communityError, setCommunityError] = useState(false)
   const [searchMode, setSearchMode] = useState('auto')
-  const [detectedMode, setDetectedMode] = useState('name')
   const [memePrefs, setMemePrefs] = useState(() => loadMemePrefs())
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [showUrlModal, setShowUrlModal] = useState(false)
@@ -637,11 +567,6 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   const [followingIds, setFollowingIds] = useState(() => new Set())
   const [likedIds, setLikedIds] = useState(() => new Set())
   const [loading, setLoading] = useState(true)
-  const [memesLoading, setMemesLoading] = useState(false)
-  const [memeRefreshing, setMemeRefreshing] = useState(false)
-  const [memesError, setMemesError] = useState('')
-  const [memeLoadMoreError, setMemeLoadMoreError] = useState(false)
-  const [memeRetryTick, setMemeRetryTick] = useState(0)
   const [memeQuery, setMemeQuery] = useState(() => searchParams.get('q') || '')
   const [debouncedMemeQuery, setDebouncedMemeQuery] = useState(() => searchParams.get('q') || '')
   const [communityQuery, setCommunityQuery] = useState('')
@@ -655,28 +580,23 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   const [showProfileModal, setShowProfileModal] = useState(false)
   const uploadInput = useRef(null)
   const sentinelRef = useRef(null)
-  const skeletonTimerRef = useRef(null)
-  const seedRef = useRef(new Date().toISOString().slice(0, 10))
-  const memesCacheRef = useRef(new Map())
-  const forceRefreshRef = useRef(false)
-  const restoredScrollRef = useRef(null)
-  const latestSnapRef = useRef(null)
-  const allSeenIdsRef = useRef(new Set())
-  const seenUrlsRef = useRef(new Set())
-  const memeByIdRef = useRef(new Map())
-  const dwellStartRef = useRef(new Map())
-  const dwellRecordedRef = useRef(new Set())
+  const communityRequest = useRef(0)
   const communityCacheRef = useRef({ loadedAt: 0, tab: '', uid: '' })
-  const hiddenIdsRef = useRef(hiddenMemeIds)
-  hiddenIdsRef.current = hiddenMemeIds
-  const notifyRef = useRef(tool?.notify)
-  notifyRef.current = tool?.notify
+  const [showTools, setShowTools] = useState(false)
 
-  const regionsKey = (memePrefs.regions || []).join(',')
-  const langsKey = (memePrefs.languages || []).join(',')
+  const {
+    items: apiMemes, refresh: refreshMemes, loadMore: loadMoreMemes, hasMore: memeHasMore,
+    status: feedStatus, error: memesError, detectedMode,
+  } = useMemeFeed({
+    active: !shareId && tab === 'memes', category: memeCategory, query: debouncedMemeQuery,
+    mode: searchMode, prefs: memePrefs, hiddenIds: hiddenMemeIds, notify: tool?.notify,
+  })
+  const memesLoading = feedStatus === 'loading'
+  const memeRefreshing = feedStatus === 'refresh'
+  const memeLoadingMore = feedStatus === 'more'
+  const memeLoadMoreError = feedStatus === 'retry'
 
   useEffect(() => () => { if (uploadItem?.url) URL.revokeObjectURL(uploadItem.url) }, [uploadItem])
-  useEffect(() => () => { if (skeletonTimerRef.current) clearTimeout(skeletonTimerRef.current) }, [])
 
   // Track scroll position for floating Back-to-Top pill
   useEffect(() => {
@@ -686,38 +606,6 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [shareId])
-
-  // Keep live snapshot ref updated and persist on unmount for Back navigation
-  useEffect(() => {
-    if (tab !== 'memes' || !apiMemes.length) return
-    const cacheKey = `${memeCategory}|${debouncedMemeQuery}|${searchMode}|${regionsKey}|${langsKey}|${memePrefs.includeInternational ? 1 : 0}|${memePrefs.intlRatio}`
-    latestSnapRef.current = {
-      cacheKey,
-      items: apiMemes.slice(0, 120),
-      nextCursor: memeCursor,
-      hasMore: memeHasMore,
-      detectedMode,
-      savedAt: Date.now(),
-    }
-  }, [tab, apiMemes, memeCursor, memeHasMore, detectedMode, memeCategory, debouncedMemeQuery, searchMode, regionsKey, langsKey, memePrefs.includeInternational, memePrefs.intlRatio])
-
-  useEffect(() => () => {
-    if (typeof window === 'undefined' || !latestSnapRef.current) return
-    try {
-      sessionStorage.setItem(MEME_FEED_SNAP_KEY, JSON.stringify({
-        ...latestSnapRef.current,
-        scrollY: window.scrollY || 0,
-      }))
-    } catch { /* Quota or private mode */ }
-  }, [])
-
-  // Restore scroll position after restoring a cached feed snapshot
-  useEffect(() => {
-    if (restoredScrollRef.current == null || !apiMemes.length || memesLoading) return
-    const y = restoredScrollRef.current
-    restoredScrollRef.current = null
-    requestAnimationFrame(() => window.scrollTo(0, y))
-  }, [apiMemes.length, memesLoading])
 
   // Debounce meme search input so typing never spams /api/memes
   useEffect(() => {
@@ -735,16 +623,9 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  // Show OTT-style onboarding once on first client visit to Memes tab
   useEffect(() => {
-    if (!shareId && tab === 'memes' && !memePrefs.onboardingComplete) {
-      setShowOnboarding(true)
-    }
-  }, [shareId, tab, memePrefs.onboardingComplete])
-
-  useEffect(() => {
-    const paramTab = searchParams.get('tab')
-    if (paramTab && VALID_TABS.has(paramTab) && paramTab !== tab) {
+    const paramTab = searchParams.get('tab') || 'memes'
+    if (VALID_TABS.has(paramTab) && paramTab !== tab) {
       setTab(paramTab)
     }
   }, [searchParams, tab])
@@ -762,9 +643,19 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     const bucket = tab === 'mine' ? 'mine' : 'public'
     const uid = user?.uid || ''
     if (!force && cache.loadedAt && Date.now() - cache.loadedAt < 60_000 && cache.tab === bucket && cache.uid === uid) {
+      setLoading(false)
+      setCommunityError(false)
       return
     }
+    const request = ++communityRequest.current
     setLoading(true)
+    setCommunityError(false)
+    if (cache.tab !== bucket || cache.uid !== uid) {
+      cache.loadedAt = 0
+      setItems([])
+      setLikedIds(new Set())
+      setFollowingIds(new Set())
+    }
     try {
       if (tab === 'mine') {
         if (!user) {
@@ -773,274 +664,53 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
           return
         }
         const myItems = await fetchMySharedStickers(user.uid)
+        const likes = await fetchUserLikedIds(myItems.map(s => s.id), user.uid)
+        if (communityRequest.current !== request) return
         setItems(myItems)
-        setLikedIds(await fetchUserLikedIds(myItems.map(s => s.id), user.uid))
+        setLikedIds(likes)
         communityCacheRef.current = { loadedAt: Date.now(), tab: 'mine', uid }
       } else {
         const publicStickers = await fetchPublicStickers(60)
+        if (communityRequest.current !== request) return
         setItems(publicStickers)
         const [dir, fIds, lIds] = await Promise.all([
           fetchCreatorDirectory(publicStickers),
           user?.uid ? fetchFollowingIds(user.uid) : Promise.resolve(new Set()),
           user?.uid ? fetchUserLikedIds(publicStickers.map(s => s.id), user.uid) : Promise.resolve(new Set()),
         ])
+        if (communityRequest.current !== request) return
         setCreators(dir)
         setFollowingIds(fIds)
         setLikedIds(lIds)
         communityCacheRef.current = { loadedAt: Date.now(), tab: 'public', uid }
       }
     } catch {
-      notifyRef.current?.('Could not load community feed.', true)
+      if (request === communityRequest.current) setCommunityError(true)
     } finally {
-      setLoading(false)
+      if (request === communityRequest.current) setLoading(false)
     }
   }, [shareId, tab, user?.uid])
 
-  // Only fetch Firestore when the active tab actually displays community/creators/mine
   useEffect(() => {
     if (shareId || tab === 'memes' || tab === 'saved') return
-    if (authReady || tab === 'community' || tab === 'creators') {
-      loadCommunityData()
-    }
+    if (authReady || tab === 'community' || tab === 'creators') loadCommunityData()
+    return () => { communityRequest.current++ }
   }, [authReady, shareId, tab, loadCommunityData])
 
-  // First page fetch with client cache & zero forced skeleton delay
+  const refreshing = tab === 'memes' ? memeRefreshing || memesLoading : loading
+  const refresh = tab === 'memes' ? refreshMemes : () => loadCommunityData(true)
+  const canRefresh = !shareId && tab !== 'saved' && (user || !['mine', 'following'].includes(tab))
+  const pull = usePullRefresh(Boolean(canRefresh && !refreshing && !viewer), refresh)
+
   useEffect(() => {
-    if (shareId || tab !== 'memes') return
-    const cacheKey = `${memeCategory}|${debouncedMemeQuery}|${searchMode}|${regionsKey}|${langsKey}|${memePrefs.includeInternational ? 1 : 0}|${memePrefs.intlRatio}`
-    const shouldForceRefresh = forceRefreshRef.current
-    forceRefreshRef.current = false
-    if (!shouldForceRefresh && typeof window !== 'undefined' && !memesCacheRef.current.has(cacheKey)) {
-      try {
-        const raw = sessionStorage.getItem(MEME_FEED_SNAP_KEY)
-        if (raw) {
-          const snap = JSON.parse(raw)
-          if (snap?.cacheKey === cacheKey && Array.isArray(snap.items) && snap.items.length > 0 && Date.now() - snap.savedAt < 300_000) {
-            memesCacheRef.current.set(cacheKey, snap)
-            if (snap.scrollY > 120) restoredScrollRef.current = snap.scrollY
-          }
-          sessionStorage.removeItem(MEME_FEED_SNAP_KEY)
-        }
-      } catch { /* ignore */ }
-    }
-    const cached = memesCacheRef.current.get(cacheKey)
-    if (cached && !shouldForceRefresh && Date.now() - cached.savedAt < 120_000) {
-      clearTimeout(skeletonTimerRef.current)
-      setMemesError('')
-      const visibleCached = cached.items.filter(m => !hiddenIdsRef.current.has(m.id))
-      allSeenIdsRef.current = new Set(visibleCached.map(m => m.id))
-      seenUrlsRef.current = new Set(
-        visibleCached.map(m => String(m.imageUrl || '').split('?')[0].toLowerCase()).filter(Boolean)
-      )
-      memeByIdRef.current = new Map(visibleCached.map(m => [m.id, m]))
-      setApiMemes(visibleCached.map((m, i) => ({ ...m, _feedKey: `${m.id}_${i}` })))
-      setMemeCursor(cached.nextCursor)
-      setMemeHasMore(cached.hasMore)
-      setDetectedMode(cached.detectedMode)
-      setMemesLoading(false)
-      setMemeRefreshing(false)
-      return
-    }
-
-    const controller = new AbortController()
-    setMemesError('')
-    skeletonTimerRef.current = setTimeout(() => {
-      setMemesLoading(true)
-    }, 100)
-
-    fetchPopularMemesApi({
-      category: memeCategory,
-      q: debouncedMemeQuery,
-      mode: searchMode,
-      limit: 20,
-      regions: memePrefs.regions,
-      langs: memePrefs.languages,
-      includeInternational: memePrefs.includeInternational,
-      intlRatio: memePrefs.intlRatio,
-      seed: seedRef.current,
-      refresh: shouldForceRefresh,
-      taste: serializeTasteWeights(loadTasteProfile()),
-    }, controller.signal)
-      .then(data => {
-        if (controller.signal.aborted) return
-        clearTimeout(skeletonTimerRef.current)
-        memesCacheRef.current.set(cacheKey, {
-          items: data.items,
-          nextCursor: data.nextCursor,
-          hasMore: data.hasMore,
-          detectedMode: data.detectedMode,
-          savedAt: Date.now(),
-        })
-        if (memesCacheRef.current.size > 24) {
-          const oldest = memesCacheRef.current.keys().next().value
-          memesCacheRef.current.delete(oldest)
-        }
-        const seenUrlBatch = new Set()
-        const visible = data.items.filter(m => {
-          if (hiddenIdsRef.current.has(m.id)) return false
-          const urlKey = String(m.imageUrl || '').split('?')[0].toLowerCase()
-          if (urlKey && seenUrlBatch.has(urlKey)) return false
-          if (urlKey) seenUrlBatch.add(urlKey)
-          return true
-        })
-        allSeenIdsRef.current = new Set(visible.map(m => m.id))
-        seenUrlsRef.current = seenUrlBatch
-        memeByIdRef.current = new Map(visible.map(m => [m.id, m]))
-        dwellRecordedRef.current.clear()
-        dwellStartRef.current.clear()
-        setApiMemes(visible.map((m, i) => ({ ...m, _feedKey: `${m.id}_${i}` })))
-        setMemeCursor(data.nextCursor)
-        setMemeHasMore(data.hasMore)
-        setDetectedMode(data.detectedMode)
-        setMemesLoading(false)
-        setMemeRefreshing(false)
-      })
-      .catch(err => {
-        if (err?.name !== 'AbortError') {
-          clearTimeout(skeletonTimerRef.current)
-          setMemesLoading(false)
-          setMemeRefreshing(false)
-          setMemesError(err?.message || 'Popular memes feed is unavailable.')
-        }
-      })
-    return () => {
-      controller.abort()
-      clearTimeout(skeletonTimerRef.current)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    shareId,
-    tab,
-    memeCategory,
-    debouncedMemeQuery,
-    searchMode,
-    regionsKey,
-    langsKey,
-    memePrefs.includeInternational,
-    memePrefs.intlRatio,
-    memeRetryTick,
-  ])
-
-  const loadMoreMemes = useCallback(async () => {
-    if (!memeHasMore || !memeCursor || memeLoadingMore || memesLoading) return
-    setMemeLoadingMore(true)
-    setMemeLoadMoreError(false)
-    try {
-      const excludeIds = debouncedMemeQuery ? [] : [...allSeenIdsRef.current]
-      const data = await fetchPopularMemesApi({
-        category: memeCategory,
-        q: debouncedMemeQuery,
-        mode: searchMode,
-        cursor: memeCursor,
-        limit: 20,
-        regions: memePrefs.regions,
-        langs: memePrefs.languages,
-        includeInternational: memePrefs.includeInternational,
-        intlRatio: memePrefs.intlRatio,
-        seed: seedRef.current,
-        taste: serializeTasteWeights(loadTasteProfile()),
-        excludeIds,
-      })
-      const incoming = data.items.filter(m => !hiddenIdsRef.current.has(m.id))
-      for (const m of incoming) {
-        memeByIdRef.current.set(m.id, m)
-      }
-      if (data.recycled) {
-        allSeenIdsRef.current = new Set()
-        seenUrlsRef.current = new Set()
-        notifyRef.current?.('Fresh cycle — you saw every meme in this mix!')
-      }
-      const toAppend = []
-      for (const m of incoming) {
-        const urlKey = String(m.imageUrl || '').split('?')[0].toLowerCase()
-        if (!data.recycled && (allSeenIdsRef.current.has(m.id) || (urlKey && seenUrlsRef.current.has(urlKey)))) {
-          continue
-        }
-        allSeenIdsRef.current.add(m.id)
-        if (urlKey) seenUrlsRef.current.add(urlKey)
-        toAppend.push(m)
-      }
-      if (toAppend.length > 0) {
-        setApiMemes(prev => {
-          const baseIdx = prev.length
-          return [
-            ...prev,
-            ...toAppend.map((m, i) => ({ ...m, _feedKey: `${m.id}_${baseIdx + i}` })),
-          ]
-        })
-      }
-      setMemeCursor(data.nextCursor)
-      setMemeHasMore(data.hasMore)
-    } catch {
-      setMemeLoadMoreError(true)
-      notifyRef.current?.('Could not load more memes. Tap retry below.', true)
-    } finally {
-      setMemeLoadingMore(false)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    memeHasMore,
-    memeCursor,
-    memeLoadingMore,
-    memesLoading,
-    memeCategory,
-    debouncedMemeQuery,
-    searchMode,
-    regionsKey,
-    langsKey,
-    memePrefs.includeInternational,
-    memePrefs.intlRatio,
-  ])
-
-  // Endless scroll IntersectionObserver (prefetches well ahead, zero hard cap)
-  useEffect(() => {
-    if (shareId || tab !== 'memes' || !memeHasMore) return
     const node = sentinelRef.current
-    if (!node || typeof IntersectionObserver === 'undefined') return
-    const obs = new IntersectionObserver(
-      entries => {
-        if (entries[0]?.isIntersecting) loadMoreMemes()
-      },
-      { rootMargin: '1200px 0px' }
-    )
-    obs.observe(node)
-    return () => obs.disconnect()
-  }, [shareId, tab, memeHasMore, loadMoreMemes])
-
-  // Passive Reels-style dwell/skip taste observer (single shared observer)
-  useEffect(() => {
-    if (shareId || tab !== 'memes' || typeof IntersectionObserver === 'undefined') return
-    const obs = new IntersectionObserver(
-      entries => {
-        const now = performance.now()
-        for (const entry of entries) {
-          const id = entry.target.getAttribute('data-meme-id')
-          if (!id || dwellRecordedRef.current.has(id)) continue
-          if (entry.isIntersecting) {
-            if (!dwellStartRef.current.has(id)) dwellStartRef.current.set(id, now)
-          } else {
-            const entered = dwellStartRef.current.get(id)
-            if (entered === undefined) continue
-            dwellStartRef.current.delete(id)
-            const elapsed = now - entered
-            const meme = memeByIdRef.current.get(id)
-            if (!meme?.tags?.length) continue
-            if (elapsed >= 2500) {
-              dwellRecordedRef.current.add(id)
-              recordTasteEvent(meme.tags, TASTE_DELTAS.dwell)
-            } else if (elapsed > 150 && elapsed < 700) {
-              dwellRecordedRef.current.add(id)
-              recordTasteEvent(meme.tags, TASTE_DELTAS.fastSkip)
-            }
-          }
-        }
-      },
-      { threshold: 0.5 }
-    )
-    const cards = document.querySelectorAll('.meme-feed-grid .meme-v3-card[data-meme-id]')
-    cards.forEach(el => obs.observe(el))
-    return () => obs.disconnect()
-  }, [shareId, tab, apiMemes.length])
+    if (!node || !memeHasMore || feedStatus !== 'ready' || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(entries => {
+      if (entries[0]?.isIntersecting) loadMoreMemes()
+    }, { rootMargin: '800px 0px' })
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [tab, shareId, memeViewMode, feedStatus, memeHasMore, loadMoreMemes, apiMemes.length])
 
   const filteredCommunity = useMemo(() => {
     const q = communityQuery.trim().toLowerCase()
@@ -1106,7 +776,22 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     }
   }
 
+  function openMeme(meme) {
+    setViewer(meme.id)
+    recordTasteEvent(meme.tags || [], TASTE_DELTAS.dwell)
+  }
+
   async function downloadApiMeme(meme) {
+    if (meme.videoUrl) {
+      recordTasteEvent(meme.tags || [], TASTE_DELTAS.download)
+      const link = document.createElement('a')
+      link.href = meme.videoUrl
+      link.download = outputName(meme.title, 'mp4')
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      link.click()
+      return
+    }
     setBusyId(meme.id)
     try {
       const blob = await fetchMemeImageBlob(meme)
@@ -1122,6 +807,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   }
 
   async function openApiMemeInStudio(meme) {
+    if (meme.videoUrl) return openMeme(meme)
     setBusyId(meme.id)
     try {
       const blob = await fetchMemeImageBlob(meme)
@@ -1147,38 +833,45 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     }
   }
 
-  async function shareApiMemeRemix(meme) {
+  async function shareMeme(meme) {
+    const onShared = () => recordTasteEvent(meme.tags || [], TASTE_DELTAS.share)
+    const source = meme.postUrl || meme.videoUrl || meme.imageUrl
+    const sourceUrl = source && new URL(source, window.location.href).href
     setBusyId(meme.id)
     try {
-      const blob = await fetchMemeImageBlob(meme)
-      recordTasteEvent(meme.tags || [], TASTE_DELTAS.share)
+      let blob
+      if (meme.videoUrl) {
+        if (!meme.videoUrl.startsWith('/')) {
+          setUploadItem({ name: meme.title, url: meme.videoUrl, sourceUrl, type: 'video', onShared })
+          return
+        }
+        const response = await fetch(meme.videoUrl)
+        if (!response.ok) throw new Error()
+        blob = await response.blob()
+      } else {
+        blob = await fetchMemeImageBlob(meme)
+      }
+      const ext = blob.type.split('/')[1] || 'png'
       setUploadItem({
-        blob,
-        name: outputName(meme.title, 'png'),
-        url: URL.createObjectURL(blob),
-        ext: 'png',
-        type: 'image',
+        blob, name: outputName(meme.title, ext), url: URL.createObjectURL(blob),
+        ext, type: meme.videoUrl ? 'video' : 'image', sourceUrl, onShared,
       })
     } catch {
-      tool?.notify?.('Could not prepare meme for sharing.', true)
+      if (sourceUrl) setUploadItem({ name: meme.title, url: meme.videoUrl || meme.imageUrl || meme.previewProxyUrl, sourceUrl, onShared, type: meme.videoUrl ? 'video' : 'image' })
+      else tool?.notify?.('Could not prepare meme for sharing.', true)
     } finally {
       setBusyId('')
     }
   }
 
   function toggleLikeMeme(meme) {
-    setLikedMemeIds(prev => {
-      const next = new Set(prev)
-      const nowLiked = !next.has(meme.id)
-      if (nowLiked) next.add(meme.id)
-      else next.delete(meme.id)
-      try {
-        localStorage.setItem('sticker-liked-memes', JSON.stringify([...next].slice(-500)))
-      } catch { /* ignore */ }
-      recordTasteEvent(meme.tags || [], nowLiked ? TASTE_DELTAS.like : -TASTE_DELTAS.like * 0.5)
-      if (nowLiked) tool?.notify?.('Liked — showing more like this.')
-      return next
-    })
+    const next = new Set(likedMemeIds)
+    const nowLiked = !next.has(meme.id)
+    if (nowLiked) next.add(meme.id)
+    else next.delete(meme.id)
+    setLikedMemeIds(next)
+    try { localStorage.setItem('sticker-liked-memes', JSON.stringify([...next].slice(-500))) } catch { /* Optional */ }
+    recordTasteEvent(meme.tags || [], nowLiked ? TASTE_DELTAS.like : -TASTE_DELTAS.like)
   }
 
   function dismissApiMeme(meme) {
@@ -1188,7 +881,6 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       next.add(meme.id)
       return next
     })
-    setApiMemes(prev => prev.filter(m => m.id !== meme.id))
     tool?.notify?.('Hidden — we’ll show fewer like this.')
   }
 
@@ -1298,7 +990,11 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   }
 
   return (
-    <div className="shared-page wide">
+    <div className="shared-page wide discover" data-tab={tab}>
+      {pull > 0 && <div className="pull-feedback" role="status" style={{ height: pull }}>
+        <RefreshCw size={18} style={{ transform: 'rotate(' + pull * 3 + 'deg)' }} />
+        {pull >= 65 ? 'Release to refresh' : 'Pull to refresh'}
+      </div>}
       <input
         ref={uploadInput}
         type="file"
@@ -1309,24 +1005,21 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       />
 
       <div className="shared-header">
-        <div>
-          <h1>Community &amp; popular memes</h1>
-          <p>Browse live popular memes, follow top creators, like or download community drops, and customize your own creator profile.</p>
-        </div>
-        <div className="pack-actions">
-          <button type="button" className="primary" onClick={() => uploadInput.current?.click()}>
-            <Upload size={17} /> Upload meme / sticker
-          </button>
-          {user ? (
-            <button type="button" className="secondary" onClick={() => setShowProfileModal(true)}>
-              <UserPen size={16} /> {profile?.username ? '@' + profile.username : 'Edit profile'}
-            </button>
-          ) : (
-            <button type="button" className="secondary" disabled={signingIn} onClick={signInWithGoogle}>
-              {signingIn ? <><LoaderCircle size={17} className="spin" /> Signing in…</> : 'Sign in with Google'}
+        <h1>Community</h1>
+        <div className="discover-actions">
+          {canRefresh && (
+            <button type="button" className="feed-refresh" onClick={refresh} disabled={refreshing} aria-label="Refresh feed">
+              <RefreshCw size={18} className={refreshing ? 'spin' : ''} /><span>{refreshing ? 'Refreshing' : 'Refresh'}</span>
             </button>
           )}
-          <Link className="secondary" to="/studio">Create in Studio</Link>
+          {user && (
+            <button type="button" className="profile-action" aria-label="Edit profile" onClick={() => setShowProfileModal(true)}>
+              <UserPen size={18} /><span>{profile?.username ? '@' + profile.username : 'Edit profile'}</span>
+            </button>
+          )}
+          <button type="button" className="primary" onClick={() => uploadInput.current?.click()}>
+            <Plus size={19} /> Upload
+          </button>
         </div>
       </div>
 
@@ -1348,12 +1041,12 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       <div className="shared-controls">
         <div className="shared-tabs" role="tablist" aria-label="Community sections">
           {[
-            ['community', 'Community gallery', null],
-            ['memes', 'Popular memes', Flame],
+            ['memes', 'Explore', Flame],
+            ['community', 'Gallery', Images],
             ['saved', 'Saved', Bookmark],
-            ['creators', 'Top creators', Trophy],
+            ['creators', 'Creators', Trophy],
             ['following', 'Following', Users],
-            ['mine', 'My uploads', null],
+            ['mine', 'My uploads', Upload],
           ].map(([id, label, Icon]) => {
             const active = tab === id
             return (
@@ -1400,63 +1093,37 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
 
       {tab === 'memes' && (
         <>
-          <div className="meme-toolbar-top">
-            <button
-              type="button"
-              className="region-pill-btn"
-              onClick={() => setShowOnboarding(true)}
-              aria-label="Customize meme regions and languages"
-            >
-              <span className="region-pill-dot" aria-hidden="true" />
-              <span>{formatPrefsBadge(memePrefs)}</span>
-              <SlidersHorizontal size={14} />
+          <div className="discover-toolbar">
+            <DualSearchBar value={memeQuery} onChange={setMemeQuery}
+              mode={searchMode} onModeChange={setSearchMode} detectedMode={detectedMode}
+              onClear={() => { setMemeQuery(''); setDebouncedMemeQuery('') }} />
+            <button className="filter-action" type="button" onClick={() => setShowOnboarding(true)}
+              title={formatPrefsBadge(memePrefs)} aria-label="Customize regions, languages and topics">
+              <SlidersHorizontal size={17} /><span>Preferences</span>
             </button>
-
-            <div className="toolbar-right-chips">
-              <button
-                type="button"
-                className="chip-toggle-btn"
-                disabled={memeRefreshing || memesLoading}
-                onClick={() => {
-                  memesCacheRef.current.clear()
-                  forceRefreshRef.current = true
-                  seedRef.current = `${Date.now()}`
-                  setMemeRefreshing(true)
-                  setMemeRetryTick(t => t + 1)
-                }}
-                aria-label="Fetch fresh memes"
-              >
-                <RefreshCw size={14} className={memeRefreshing ? 'spin' : ''} /> {memeRefreshing ? 'Refreshing…' : 'Fresh memes'}
-              </button>
-              <button
-                type="button"
-                className="chip-toggle-btn"
-                aria-pressed={memeViewMode === 'deck'}
-                onClick={() => setMemeViewMode(m => (m === 'grid' ? 'deck' : 'grid'))}
-              >
-                {memeViewMode === 'deck' ? 'Grid view' : 'Deck mode'}
-              </button>
-              <button
-                type="button"
-                className="chip-toggle-btn"
-                disabled={!apiMemes.length}
-                onClick={() => setShowGacha(true)}
-              >
-                <Sparkles size={14} /> Surprise me
-              </button>
-              <button
-                type="button"
-                className="chip-toggle-btn"
-                aria-pressed={showQuickUrlBar}
-                onClick={() => setShowQuickUrlBar(prev => !prev)}
-              >
-                <Link2 size={14} /> Paste meme URL
-              </button>
-            </div>
+            <button type="button" className="filter-action" aria-expanded={showTools}
+              onClick={() => setShowTools(prev => !prev)} aria-label="Meme tools">
+              <Layers size={17} /><span>Tools</span>
+            </button>
           </div>
+          {showTools && (
+            <div className="discover-tools">
+              <button type="button" aria-pressed={memeViewMode === 'deck'}
+                onClick={() => setMemeViewMode(m => m === 'grid' ? 'deck' : 'grid')}>
+                <Grid2x2 size={16} /> {memeViewMode === 'deck' ? 'Grid view' : 'Deck mode'}
+              </button>
+              <button type="button" disabled={!apiMemes.length} onClick={() => setShowGacha(true)}>
+                <Sparkles size={16} /> Surprise me
+              </button>
+              <button type="button" aria-pressed={showQuickUrlBar} onClick={() => setShowQuickUrlBar(prev => !prev)}>
+                <Link2 size={16} /> Paste meme URL
+              </button>
+              <Link to="/studio"><Palette size={16} /> Create in Studio</Link>
+            </div>
+          )}
 
           <AnimatePresence initial={false}>
-            {showQuickUrlBar && (
+            {showTools && showQuickUrlBar && (
               <motion.form
                 key="quick-url-bar"
                 initial={{ opacity: 0, y: -8 }}
@@ -1486,66 +1153,18 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
             )}
           </AnimatePresence>
 
-          <DualSearchBar
-            value={memeQuery}
-            onChange={setMemeQuery}
-            mode={searchMode}
-            onModeChange={setSearchMode}
-            detectedMode={detectedMode}
-            onClear={() => { setMemeQuery(''); setDebouncedMemeQuery('') }}
-          />
-
-          <div className="trend-pulse-strip" aria-label="Trending searches">
-            <span className="trend-pulse-label"><TrendingUp size={14} /> Pulse</span>
+          <div className="discover-categories" role="group" aria-label="Meme categories">
             {[
-              ['bollywood', 'Bollywood'],
-              ['cricket', 'Cricket'],
-              ['anime', 'Anime'],
-              ['coding', 'Coding'],
-              ['cat', 'Cats'],
-            ].map(([catOrTerm, label]) => (
-              <button
-                key={catOrTerm}
-                type="button"
-                className="trend-pulse-chip"
-                onClick={() => {
-                  if (['bollywood', 'cricket', 'anime', 'coding'].includes(catOrTerm)) {
-                    setMemeCategory(catOrTerm)
-                    setMemeQuery('')
-                    setDebouncedMemeQuery('')
-                  } else {
-                    setMemeCategory('all')
-                    setMemeQuery(catOrTerm)
-                  }
-                }}
-              >
-                <span>{label}</span>
+              ['all', 'For you'], ['videos', 'Videos', Clapperboard], ['trending', 'Trending'],
+              ['templates', 'Templates'], ['gaming', 'Gaming'], ['animals', 'Animals'],
+              ['bollywood', 'Bollywood'], ['cricket', 'Cricket'], ['anime', 'Anime'],
+              ['coding', 'Coding'], ['wholesome', 'Wholesome'],
+            ].map(([id, label, Icon]) => (
+              <button key={id} type="button" aria-pressed={memeCategory === id}
+                onClick={() => setMemeCategory(id)}>
+                {Icon && <Icon size={16} />} {label}
               </button>
             ))}
-          </div>
-
-          <div className="subfilter-bar">
-            <div className="shared-tabs" role="group" aria-label="Meme categories">
-              {[
-                ['all', 'All'],
-                ['trending', 'Trending'],
-                ['templates', 'Templates'],
-                ['bollywood', 'Bollywood'],
-                ['cricket', 'Cricket'],
-                ['anime', 'Anime'],
-                ['coding', 'Coding'],
-                ['wholesome', 'Wholesome'],
-              ].map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={memeCategory === id}
-                  onClick={() => setMemeCategory(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
           </div>
 
           {memesLoading ? (
@@ -1554,7 +1173,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
             <div className="shared-empty">
               <h2>Could not load popular memes</h2>
               <p>{memesError}</p>
-              <button type="button" className="primary" onClick={() => setMemeRetryTick(t => t + 1)}>
+              <button type="button" className="primary" onClick={refreshMemes}>
                 Retry
               </button>
             </div>
@@ -1566,7 +1185,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
                 <button type="button" className="secondary" onClick={() => { setMemeCategory('all'); setMemeQuery(''); setDebouncedMemeQuery('') }}>
                   Reset filters
                 </button>
-                <button type="button" className="secondary" onClick={() => { memesCacheRef.current.clear(); forceRefreshRef.current = true; setMemeRefreshing(true); setMemeRetryTick(t => t + 1) }}>
+                <button type="button" className="secondary" onClick={refreshMemes}>
                   <RefreshCw size={15} /> Fetch fresh
                 </button>
                 <button type="button" className="primary" onClick={() => { setFetchInitialUrl(''); setShowUrlModal(true) }}>
@@ -1577,7 +1196,8 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
           ) : memeViewMode === 'deck' ? (
             <MemeDeck
               items={apiMemes}
-              hasMore={memeHasMore}
+              hasMore={memeHasMore && !memeLoadMoreError}
+              onOpen={openMeme}
               onNeedMore={loadMoreMemes}
               onDownload={downloadApiMeme}
               onStudio={openApiMemeInStudio}
@@ -1588,12 +1208,14 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
             />
           ) : (
             <>
-              <MysteryMemeCard
-                items={apiMemes}
+              {showTools && <MysteryMemeCard
+                onOpen={openMeme}
+                items={apiMemes.filter(m => !m.videoUrl)}
                 onDownload={downloadApiMeme}
                 onStudio={openApiMemeInStudio}
-              />
+              />}
               <VirtualizedMemeGrid
+                onOpen={openMeme}
                 items={apiMemes}
                 busyId={busyId}
                 likedMemeIds={likedMemeIds}
@@ -1601,7 +1223,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
                 onLike={toggleLikeMeme}
                 onDownload={downloadApiMeme}
                 onStudio={openApiMemeInStudio}
-                onShare={shareApiMemeRemix}
+                onShare={shareMeme}
                 onSave={m => {
                   recordTasteEvent(m.tags || [], 1.2)
                   setSavingPayload({ meme: m, blob: null })
@@ -1624,11 +1246,14 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
                     </button>
                   </div>
                 ) : memeHasMore ? (
-                  <span style={{ opacity: 0.72 }}>
-                    {memeLoadingMore ? 'Finding more memes for you…' : 'Scroll for more memes'}
-                  </span>
+                  <button className="text-link" type="button" onClick={loadMoreMemes} disabled={memeLoadingMore}>
+                    {memeLoadingMore ? 'Loading more…' : 'Load more'}
+                  </button>
                 ) : apiMemes.length > 0 ? (
-                  <span>No more exact search matches.</span>
+                  <button type="button" className="secondary" disabled={refreshing}
+                    onClick={() => { window.scrollTo(0, 0); refreshMemes() }}>
+                    <RefreshCw size={16} /> Refresh feed
+                  </button>
                 ) : null}
               </div>
             </>
@@ -1640,7 +1265,14 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         <SavedCollectionsTab notify={tool?.notify} />
       )}
 
-      {tab === 'creators' && (
+      {communityError && !['memes', 'saved'].includes(tab) && (
+        <div className="shared-empty" role="alert">
+          <h2>Couldn’t load community posts</h2>
+          <button type="button" className="secondary" onClick={refresh}>Try again</button>
+          <button type="button" className="text-link" onClick={() => selectTab('memes')}>Explore memes</button>
+        </div>
+      )}
+      {tab === 'creators' && !communityError && (
         loading ? (
           <p role="status"><LoaderCircle size={18} className="spin" /> Loading top creators…</p>
         ) : filteredCreators.length === 0 ? (
@@ -1729,7 +1361,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         )
       )}
 
-      {(tab === 'community' || tab === 'following' || tab === 'mine') && (
+      {!communityError && (tab === 'community' || tab === 'following' || tab === 'mine') && (
         <>
           {tab === 'mine' && user && profile && (
             <div className="my-profile-summary">
@@ -1893,6 +1525,12 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         </>
       )}
 
+      {viewer && (
+        <MemeViewer items={apiMemes} initialId={viewer} onClose={() => setViewer(null)}
+          safeMode={memePrefs.safeMode} onDownload={downloadApiMeme} onStudio={openApiMemeInStudio}
+          onShare={shareMeme} />
+      )}
+
       {uploadItem && (
         <ShareCloudDialog
           item={uploadItem}
@@ -1919,6 +1557,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       {showOnboarding && (
         <RegionOnboarding
           initialPrefs={memePrefs}
+          onReset={() => { setHiddenMemeIds(new Set()); refreshMemes() }}
           uiLang={uiLang}
           onUiLangChange={onUiLangChange}
           onSave={saved => { setMemePrefs(saved); setShowOnboarding(false) }}
@@ -1939,10 +1578,10 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
             setShowUrlModal(false)
             setUploadItem({
               blob,
-              name: outputName('fetched-meme', 'png'),
+              name: outputName('fetched-meme', blob.type.split('/')[1]),
               url: URL.createObjectURL(blob),
-              ext: 'png',
-              type: 'image',
+              ext: blob.type.split('/')[1],
+              type: blob.type.startsWith('video/') ? 'video' : 'image',
             })
           }}
           notify={tool?.notify}
@@ -1960,6 +1599,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
 
       {showGacha && (
         <GachaModal
+          onOpen={meme => { setShowGacha(false); openMeme(meme) }}
           items={apiMemes}
           onClose={() => setShowGacha(false)}
           onStudio={openApiMemeInStudio}

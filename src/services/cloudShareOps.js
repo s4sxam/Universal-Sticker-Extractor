@@ -14,6 +14,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore'
+import { getPost, listPosts, publishPost, resultOf, setRelation, supabase } from './supabase.js'
+import { ensureCreatorProfile } from './creatorOps.js'
 import { db } from '../firebase/config.js'
 import { handleFirestoreError, OperationType } from '../firebase/errors.js'
 import { canEncodeWebp, compressToLimit, convertImage, withFrame } from './imageOps.js'
@@ -223,6 +225,10 @@ export async function publishSharedSticker({ user, profile = null, blob, title, 
     preview,
     tags,
   })
+  if (supabase) {
+    if (!profile) await ensureCreatorProfile(user)
+    return publishPost(basePayload, signal)
+  }
   const path = 'sharedStickers/' + id
   const docData = {
     ...basePayload,
@@ -241,6 +247,7 @@ export async function fetchSharedSticker(stickerId) {
   if (!BLUEPRINT_LIMITS.ID_PATTERN.test(String(stickerId || '')) || String(stickerId).length > BLUEPRINT_LIMITS.ID_MAX) {
     return null
   }
+  if (supabase) return getPost(stickerId)
   const path = 'sharedStickers/' + stickerId
   try {
     const snap = await getDoc(doc(db, 'sharedStickers', stickerId))
@@ -260,6 +267,7 @@ function sortByNewest(docs) {
 }
 
 export async function fetchPublicStickers(maxItems = 36) {
+  if (supabase) return listPosts({ maxItems })
   const path = 'sharedStickers'
   try {
     const q = query(
@@ -276,6 +284,7 @@ export async function fetchPublicStickers(maxItems = 36) {
 
 export async function fetchMySharedStickers(uid, maxItems = 36) {
   if (!uid || !BLUEPRINT_LIMITS.ID_PATTERN.test(uid)) return []
+  if (supabase) return listPosts({ owner: uid, includeUnlisted: true, maxItems })
   const path = 'sharedStickers'
   try {
     const q = query(
@@ -294,11 +303,7 @@ export async function updateSharedSticker(stickerId, user, updates) {
   if (!user?.uid) throw new Error('Sign in with Google first.')
   if (!BLUEPRINT_LIMITS.ID_PATTERN.test(String(stickerId || ''))) throw new Error('Invalid sticker ID.')
 
-  const patch = {
-    ownerName: String(user.displayName || user.email?.split('@')[0] || 'Sticker Creator').trim().slice(0, BLUEPRINT_LIMITS.OWNER_NAME_MAX) || 'Sticker Creator',
-    ...(user.photoURL ? { ownerPhoto: String(user.photoURL).trim().slice(0, BLUEPRINT_LIMITS.OWNER_PHOTO_MAX) } : {}),
-    updatedAt: serverTimestamp(),
-  }
+  const patch = {}
 
   if (updates.title !== undefined) {
     const cleanTitle = String(updates.title || '').trim().slice(0, BLUEPRINT_LIMITS.TITLE_MAX)
@@ -315,6 +320,10 @@ export async function updateSharedSticker(stickerId, user, updates) {
     patch.tags = sanitizeTags(updates.tags)
   }
 
+  if (supabase) {
+    return resultOf(supabase.from('sticker_posts').update(patch).eq('id', stickerId).select('id').single())
+  }
+  patch.updatedAt = serverTimestamp()
   const path = 'sharedStickers/' + stickerId
   try {
     await updateDoc(doc(db, 'sharedStickers', stickerId), patch)
@@ -325,6 +334,7 @@ export async function updateSharedSticker(stickerId, user, updates) {
 
 export async function deleteSharedSticker(stickerId) {
   if (!BLUEPRINT_LIMITS.ID_PATTERN.test(String(stickerId || ''))) throw new Error('Invalid sticker ID.')
+  if (supabase) return resultOf(supabase.from('sticker_posts').delete().eq('id', stickerId).select('id').single())
   const path = 'sharedStickers/' + stickerId
   try {
     await deleteDoc(doc(db, 'sharedStickers', stickerId))
@@ -335,6 +345,10 @@ export async function deleteSharedSticker(stickerId) {
 
 export async function fetchStickerLikeState(stickerId, uid) {
   if (!BLUEPRINT_LIMITS.ID_PATTERN.test(String(stickerId || ''))) return { count: 0, liked: false }
+  if (supabase) {
+    const likes = await fetchUserLikedIds([stickerId], uid)
+    return { count: 0, liked: likes.has(stickerId) }
+  }
   const likesPath = 'sharedStickers/' + stickerId + '/likes'
   let count = 0
   try {
@@ -363,6 +377,10 @@ export async function fetchUserLikedIds(stickerIds, uid) {
     return liked
   }
   const uniqueIds = [...new Set(stickerIds)].filter(id => BLUEPRINT_LIMITS.ID_PATTERN.test(String(id || ''))).slice(0, 60)
+  if (supabase) {
+    const rows = await resultOf(supabase.from('sticker_likes').select('stickerId').eq('userId', uid).in('stickerId', uniqueIds))
+    return new Set(rows.map(row => row.stickerId))
+  }
   const results = await Promise.allSettled(
     uniqueIds.map(id => getDoc(doc(db, 'sharedStickers', id, 'likes', uid)).then(snap => (snap.exists() ? id : null)))
   )
@@ -377,6 +395,7 @@ export async function toggleStickerLike(stickerId, uid, currentlyLiked) {
   if (!BLUEPRINT_LIMITS.ID_PATTERN.test(String(stickerId || '')) || !BLUEPRINT_LIMITS.ID_PATTERN.test(uid)) {
     throw new Error('Invalid sticker or user ID.')
   }
+  if (supabase) return setRelation('sticker_likes', 'stickerId', stickerId, !currentlyLiked)
   const path = 'sharedStickers/' + stickerId + '/likes/' + uid
   const likeRef = doc(db, 'sharedStickers', stickerId, 'likes', uid)
   const stickerRef = doc(db, 'sharedStickers', stickerId)
@@ -427,7 +446,10 @@ export async function toggleStickerLike(stickerId, uid, currentlyLiked) {
 export async function recordStickerDownload(stickerId, user) {
   if (!user?.uid || !user.emailVerified) return
   if (!BLUEPRINT_LIMITS.ID_PATTERN.test(String(stickerId || ''))) return
-  const path = 'sharedStickers/' + stickerId
+  if (supabase) {
+    await supabase.rpc('record_sticker_download', { post_id: stickerId })
+    return
+  }
   try {
     await updateDoc(doc(db, 'sharedStickers', stickerId), {
       downloadsCount: increment(1),

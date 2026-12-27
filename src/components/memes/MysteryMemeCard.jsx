@@ -24,7 +24,7 @@ const COLS = 12
 const ROWS = 8
 const TOTAL_CELLS = COLS * ROWS
 
-export default function MysteryMemeCard({ items = [], onDownload, onStudio }) {
+export default function MysteryMemeCard({ items = [], onDownload, onStudio, onOpen }) {
   const { effectiveReduced } = useMotionPrefs()
   const canvasRef = useRef(null)
   const drawingRef = useRef(false)
@@ -152,7 +152,9 @@ export default function MysteryMemeCard({ items = [], onDownload, onStudio }) {
       </div>
 
       <div className="mystery-stage">
-        <img src={imgSrc} alt={revealed ? pick.title : 'Hidden mystery meme'} referrerPolicy="no-referrer" />
+        <button type="button" disabled={!revealed} onClick={() => onOpen(pick)} aria-label="View mystery meme">
+          <img src={imgSrc} alt={revealed ? pick.title : 'Hidden mystery meme'} referrerPolicy="no-referrer" />
+        </button>
         {!revealed && !effectiveReduced && (
           <canvas
             ref={canvasRef}

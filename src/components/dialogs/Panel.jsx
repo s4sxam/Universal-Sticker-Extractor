@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Drawer } from 'vaul'
 import { X } from 'lucide-react'
+import '../../styles/panels.css'
 
 function useIsMobile() {
   const [mobile, setMobile] = useState(() => {

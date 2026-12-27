@@ -5,6 +5,8 @@ import { auth, db, googleProvider } from './config.js'
 import { handleFirestoreError, OperationType } from './errors.js'
 import { ensureCreatorProfile, fetchCreatorProfile, saveCreatorProfile } from '../services/creatorOps.js'
 
+import { communityUser, signInWithSupabase, supabase } from '../services/supabase.js'
+
 const AuthContext = createContext({
   user: null,
   profile: null,
@@ -104,7 +106,7 @@ function formatAuthError(error) {
   return code ? `Google sign-in failed (${code}). Please try again.` : 'Google sign-in failed. Please try again.'
 }
 
-export function FirebaseProvider({ children }) {
+export function CommunityProvider({ children }) {
   const [user, setUser] = useState(null)
   const [profile, setProfile] = useState(null)
   const [needsProfileSetup, setNeedsProfileSetup] = useState(false)
@@ -125,9 +127,9 @@ export function FirebaseProvider({ children }) {
     }
     const promise = (async () => {
       try {
-        await syncUserProfile(currentUser)
+        if (!supabase) await syncUserProfile(currentUser)
         const ensured = await ensureCreatorProfile(currentUser)
-        if (ensured?.profile) {
+        if (ensured?.profile && syncInFlight.current?.promise === promise) {
           setProfile(ensured.profile)
           if (ensured.created) {
             setNeedsProfileSetup(true)
@@ -135,9 +137,11 @@ export function FirebaseProvider({ children }) {
           return ensured.profile
         }
       } catch (err) {
-        console.error(err)
+        if (syncInFlight.current?.promise === promise) {
+          setAuthError(err.message || 'Could not load your creator profile.')
+        }
       } finally {
-        if (syncInFlight.current?.uid === currentUser.uid) {
+        if (syncInFlight.current?.promise === promise) {
           syncInFlight.current = null
         }
       }
@@ -152,12 +156,23 @@ export function FirebaseProvider({ children }) {
       setAuthReady(true)
       return
     }
-    const unsubscribe = onAuthStateChanged(auth, async currentUser => {
+    function accountChanged(currentUser) {
       setUser(currentUser)
       setAuthReady(true)
-      await syncAccount(currentUser)
-    })
-    return unsubscribe
+      syncAccount(currentUser)
+    }
+    if (supabase) {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'TOKEN_REFRESHED') return
+        // Defer database work until the auth client has released its lock.
+        queueMicrotask(() => accountChanged(communityUser(session?.user)))
+        if (session && new URLSearchParams(location.search).has('community-auth') && window.opener) {
+          window.close()
+        }
+      })
+      return () => data.subscription.unsubscribe()
+    }
+    return onAuthStateChanged(auth, accountChanged)
   }, [syncAccount])
 
   async function signInWithGoogle() {
@@ -165,20 +180,22 @@ export function FirebaseProvider({ children }) {
     setSigningIn(true)
     setAuthError('')
     try {
-      const result = await signInWithPopup(auth, googleProvider)
-      if (!result.user?.emailVerified) {
+      const account = supabase ? await signInWithSupabase() : (await signInWithPopup(auth, googleProvider)).user
+      if (!account) return null
+      if (!account.emailVerified) {
         setAuthError('A verified Google email address is required to sign in.')
-        await signOut(auth).catch(() => {})
+        await (supabase ? supabase.auth.signOut() : signOut(auth)).catch(() => {})
         return null
       }
-      await syncAccount(result.user)
-      return result.user
+      if (supabase) setUser(account)
+      await syncAccount(account)
+      return account
     } catch (error) {
       const code = error?.code || ''
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return null
       }
-      setAuthError(formatAuthError(error))
+      setAuthError(supabase ? error.message : formatAuthError(error))
       return null
     } finally {
       setSigningIn(false)
@@ -190,7 +207,10 @@ export function FirebaseProvider({ children }) {
     syncInFlight.current = null
     setProfile(null)
     setNeedsProfileSetup(false)
-    await signOut(auth)
+    if (supabase) {
+      const { error } = await supabase.auth.signOut({ scope: 'local' })
+      if (error) setAuthError(error.message)
+    } else await signOut(auth)
   }
 
   const refreshProfile = useCallback(async () => {

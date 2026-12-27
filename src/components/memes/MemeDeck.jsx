@@ -24,6 +24,7 @@ function writeSkipped(arr) {
 
 export default function MemeDeck({
   items = [],
+  onOpen,
   onSaveToDeck,
   onStudio,
   onDownload,
@@ -60,6 +61,12 @@ export default function MemeDeck({
         burst(target)
         onSaveToDeck?.(top)
       } else if (dir === 'up') {
+        if (top.videoUrl) {
+          target?.getAnimations().forEach(animation => animation.cancel())
+          setDrag({ x: 0, y: 0, active: false })
+          onOpen(top)
+          return
+        }
         playPop()
         onStudio?.(top)
       } else {
@@ -102,6 +109,7 @@ export default function MemeDeck({
   useEffect(() => {
     if (!isFxEnabled('memeDeck') || !top) return
     const onKey = e => {
+      if (document.querySelector('dialog[open], [role="dialog"]')) return
       if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
       if (e.key === 'ArrowRight') { e.preventDefault(); commit('right') }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); commit('left') }
@@ -184,7 +192,10 @@ export default function MemeDeck({
                 const dt = Math.max(16, performance.now() - start.t)
                 const vx = Math.abs(dx) / dt
                 const vy = -dy / dt
-                if (dx > start.w * 0.35 || (vx > 0.6 && dx > 40)) {
+                if (Math.hypot(dx, dy) <= 7) {
+                  setDrag({ x: 0, y: 0, active: false })
+                  onOpen(meme)
+                } else if (dx > start.w * 0.35 || (vx > 0.6 && dx > 40)) {
                   commit('right')
                 } else if (dx < -start.w * 0.35 || (vx > 0.6 && dx < -40)) {
                   commit('left')
@@ -219,19 +230,19 @@ export default function MemeDeck({
         <button type="button" className="secondary" onClick={() => commit('left')} aria-label="Skip meme (Left Arrow)">
           <X size={18} /> Skip
         </button>
-        <button type="button" className="secondary" onClick={() => commit('up')} aria-label="Open in Studio (Up Arrow)">
-          <Sparkles size={16} /> Studio
+        <button type="button" className="secondary" onClick={() => top.videoUrl ? onOpen(top) : commit('up')}>
+          <Sparkles size={16} /> {top.videoUrl ? 'Play' : 'Studio'}
         </button>
         <button type="button" className="primary" onClick={() => commit('right')} aria-label="Save to Deck Saves (Right Arrow)">
           <Bookmark size={16} /> Save
         </button>
         {onDownload && (
-          <button type="button" className="secondary" onClick={() => onDownload(top)} aria-label="Download PNG">
+          <button type="button" className="secondary" onClick={() => onDownload(top)} aria-label="Download meme">
             <Download size={16} />
           </button>
         )}
       </div>
-      <p className="deck-hint">Swipe or use ← Skip · ↑ Studio · → Save</p>
+      <p className="deck-hint">Tap to view · ← Skip · ↑ {top.videoUrl ? 'Play' : 'Studio'} · → Save</p>
     </div>
   )
 }

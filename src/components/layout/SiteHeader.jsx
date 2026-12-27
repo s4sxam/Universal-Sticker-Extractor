@@ -285,7 +285,7 @@ function MobileDrawer({ install, onEditProfile, uiLang, onUiLangChange, onOpenPa
           <div className="drawer-group">
             <span className="drawer-heading">Library &amp; Community</span>
             <NavLink to="/my-stickers" onPointerEnter={preloadStudio} onFocus={preloadStudio}><Bookmark size={18} /><span>My stickers</span></NavLink>
-            <NavLink to="/shared" end><Share2 size={18} /><span>Community gallery</span></NavLink>
+            <NavLink to="/shared?tab=community" end><Share2 size={18} /><span>Community gallery</span></NavLink>
             <Link to="/shared?tab=memes" onClick={() => drawer.current?.close()}><Flame size={18} /><span>Popular memes</span></Link>
             <Link to="/shared?tab=creators" onClick={() => drawer.current?.close()}><Trophy size={18} /><span>Top creators</span></Link>
           </div>

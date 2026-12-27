@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { CURATED_MEME_CATALOG } from './meme-catalog.js'
+import { videoMemes, redditVideo } from './video-memes.js'
 import { computeRegionWeights, interleaveByRegion } from '../src/services/regionMix.js'
 import { searchMemes } from '../src/services/memeSearch.js'
 import { dedupeByDHash } from '../src/services/dhash.js'
@@ -38,6 +39,9 @@ const SPAM_TITLE_RE = /\b(telegram\s*@|t\.me\/|onlyfans|crypto\s*airdrop|join\s+
 
 const STRICT_CATEGORIES = new Set([
   'trending',
+  'videos',
+  'gaming',
+  'animals',
   'templates',
   'bollywood',
   'cricket',
@@ -52,6 +56,14 @@ const STRICT_CATEGORIES = new Set([
  * serves images exclusively from allowlisted HTTPS CDN hosts via /api/meme-image.
  */
 const REDDIT_CATEGORY_FEEDS = {
+  gaming: [
+    { sub: 'gamingmemes', count: 35, region: 'global', language: 'en', tags: ['gaming', 'friends'] },
+    { sub: 'gaming', count: 25, region: 'global', language: 'en', tags: ['gaming'] },
+  ],
+  animals: [
+    { sub: 'catmemes', count: 35, region: 'global', language: 'en', tags: ['cat', 'pets', 'animals'] },
+    { sub: 'animalmemes', count: 35, region: 'global', language: 'en', tags: ['pets', 'animals'] },
+  ],
   trending: [
     { sub: 'memes', count: 40, region: 'global', language: 'en', tags: ['trending', 'meme'] },
     { sub: 'dankmemes', count: 40, region: 'global', language: 'en', tags: ['trending', 'dank'] },
@@ -107,8 +119,6 @@ const REDDIT_CATEGORY_FEEDS = {
   wholesome: [
     { sub: 'wholesomememes', count: 40, region: 'global', language: 'en', tags: ['wholesome', 'positive'] },
     { sub: 'wholesomegreentext', count: 40, region: 'global', language: 'en', tags: ['wholesome', 'story'] },
-    { sub: 'Catmemes', count: 35, region: 'global', language: 'en', tags: ['wholesome', 'cat', 'pets'] },
-    { sub: 'animalmemes', count: 35, region: 'global', language: 'en', tags: ['wholesome', 'animals'] },
     { sub: 'MEOW_IRL', count: 25, region: 'global', language: 'en', tags: ['wholesome', 'cat'] },
   ],
   templates: [
@@ -134,7 +144,7 @@ function normalizeTitleKey(rawTitle) {
 
 function enrichCurated() {
   const now = Date.now()
-  return CURATED_MEME_CATALOG
+  const templates = CURATED_MEME_CATALOG
     .filter(entry => !entry.unverifiedMedia)
     .map(entry => ({
       ...entry,
@@ -142,6 +152,7 @@ function enrichCurated() {
       aspectRatio: entry.width && entry.height ? Number((entry.width / entry.height).toFixed(3)) : 1,
       createdAtMs: now - 36 * 3_600_000,
     }))
+  return [...templates, ...videoMemes]
 }
 
 let memeCache = {
@@ -288,8 +299,15 @@ function mapRedditPost(raw, category, feed, idx) {
   }
 }
 
-async function fetchRedditCategory(category) {
-  const feeds = REDDIT_CATEGORY_FEEDS[category] || []
+async function fetchRedditCategory(category, sample = false) {
+  if (category === 'videos') {
+    const posts = await fetchJsonWithTimeout('https://www.reddit.com/r/memes+funny+gamingmemes/hot.json?limit=80&raw_json=1').catch(() => null)
+    return (posts?.data?.children || []).map(entry => redditVideo(entry.data))
+      .filter(item => item && !SPAM_TITLE_RE.test(item.title))
+  }
+  // A cold request only needs a sample. Opening a topic loads its full list.
+  const sources = REDDIT_CATEGORY_FEEDS[category] || []
+  const feeds = sample ? sources.slice(0, 2) : sources
   if (!feeds.length) return []
   const settled = await Promise.allSettled(
     feeds.map(feed =>
@@ -395,14 +413,17 @@ function mergeItemsIntoCache(freshItems, categoryScope = null) {
 
   const merged = [...byId.values()]
   // Generous cap so scrolling sessions never evict unseen memes prematurely
-  const capped = merged.length > 2200 ? merged.slice(0, 2200) : merged
+  const capped = merged.slice(0, 2200)
+  for (const clip of videoMemes) {
+    if (!capped.some(item => item.id === clip.id)) capped.push(clip)
+  }
 
   const now = Date.now()
   if (categoryScope) {
     categoryMeta.set(categoryScope, { fetchedAt: now })
   }
 
-  const hasExternal = capped.some(i => !String(i.id || '').startsWith('tpl_'))
+  const hasExternal = capped.some(item => item.source.startsWith('r/'))
   memeCache = {
     items: capped,
     version: memeCache.version + 1,
@@ -419,7 +440,7 @@ async function refillEndlessPool(category) {
     return refreshCategoryMemes(category, { force: true })
   }
   // For 'all', pull fresh randomized batches from 2 rotated live categories at a time
-  const liveCats = ['trending', 'bollywood', 'cricket', 'anime', 'coding', 'wholesome']
+  const liveCats = ['trending', 'bollywood', 'cricket', 'anime', 'coding', 'wholesome', 'gaming', 'animals']
   const picks = [
     liveCats[endlessRotateIdx % liveCats.length],
     liveCats[(endlessRotateIdx + 1) % liveCats.length],
@@ -469,43 +490,15 @@ async function refreshExternalMemes() {
     const categories = [...STRICT_CATEGORIES]
     const [templateApiItems, ...redditBatches] = await Promise.all([
       fetchTemplateApis(),
-      ...categories.map(cat => fetchRedditCategory(cat)),
+      ...categories.map(cat => fetchRedditCategory(cat, true)),
     ])
 
-    const collected = [...enrichCurated()]
-    const seenIds = new Set(collected.map(i => i.id))
-    const seenUrls = new Set(collected.map(i => String(i.imageUrl || '').toLowerCase()))
-
-    const pushItem = (item) => {
-      if (!item || seenIds.has(item.id)) return
-      const urlKey = String(item.imageUrl || '').toLowerCase()
-      if (urlKey && seenUrls.has(urlKey)) return
-      seenIds.add(item.id)
-      if (urlKey) seenUrls.add(urlKey)
-      collected.push(item)
+    const fresh = [...redditBatches.flat(), ...templateApiItems]
+    if (fresh.length) {
+      mergeItemsIntoCache(fresh)
+    } else {
+      memeCache.expiresAt = Date.now() + CATEGORY_REFRESH_COOLDOWN_MS
     }
-
-    // Interleave fresh reddit batches & templates so every category is rich
-    for (const batch of redditBatches) {
-      for (const item of batch) pushItem(item)
-    }
-    for (const item of templateApiItems) {
-      pushItem(item)
-    }
-
-    const now = Date.now()
-    for (const cat of categories) {
-      categoryMeta.set(cat, { fetchedAt: now })
-    }
-
-    const hasExternal = collected.some(i => !String(i.id || '').startsWith('tpl_'))
-    memeCache = {
-      items: collected,
-      version: memeCache.version + 1,
-      expiresAt: now + CACHE_TTL_MS,
-      hasExternal,
-    }
-    rankedCache.clear()
     return memeCache.items
   })()
   try {
@@ -570,7 +563,8 @@ async function loadMemesForRequest(category, forceRefresh = false) {
 
   if (now >= memeCache.expiresAt) {
     if (!memeCache.hasExternal) {
-      refreshExternalMemes().catch(() => {})
+      // A serverless instance can stop running as soon as it sends the response.
+      await refreshExternalMemes()
     } else {
       refreshExternalMemes().catch(() => {})
     }
@@ -728,13 +722,14 @@ export async function listMemes(req, res) {
     const mode = ['auto', 'name', 'describe'].includes(rawMode) ? rawMode : 'auto'
     const forceRefresh = getParam(req, 'refresh') === '1' || req.body?.refresh === true
     const rawLimit = Number(getParam(req, 'limit') || req.body?.limit) || 20
-    const limit = Math.max(1, Math.min(40, rawLimit))
+    const limit = Math.max(1, Math.min(40, Math.floor(rawLimit)))
     const baseSeed = getParam(req, 'seed').slice(0, 48) || new Date().toISOString().slice(0, 10)
     const regionsParam = getParam(req, 'regions')
     const langsParam = getParam(req, 'langs')
     const intlParam = getParam(req, 'intl')
     const intlRatioParam = getParam(req, 'intlRatio')
     const tasteParam = getParam(req, 'taste')
+    const topics = getParam(req, 'topics').slice(0, 240).split(',').filter(Boolean)
     const taste = parseTasteParam(tasteParam)
     const excludeSet = parseExcludeIds(req)
 
@@ -746,19 +741,18 @@ export async function listMemes(req, res) {
       : 0.35
 
     const cursorState = decodeCursor(getParam(req, 'cursor'))
-    let offset = cursorState.offset
-    let cycle = cursorState.cycle
-    const effectiveSeed = cycle > 0 ? `${baseSeed}_c${cycle}` : (cursorState.seed || baseSeed)
+    const offset = cursorState.offset
+    const effectiveSeed = cursorState.seed || baseSeed
 
     // Endless browse mode: auto-pull fresh live memes before hitting the end of the pool
-    if (!q && cursorState.refill) {
+    if (!q && cursorState.refill && category !== 'videos') {
       await refillEndlessPool(category).catch(() => {})
     }
 
     const all = await loadMemesForRequest(category, forceRefresh)
-    const tasteSig = tasteParam.slice(0, 120)
+    const tasteSig = tasteParam.slice(0, 600)
 
-    const cacheKey = `v${memeCache.version}|${category}|${q}|${mode}|${effectiveSeed}|${regions.join(',')}|${languages.join(',')}|${includeInternational ? 1 : 0}|${intlRatio}|${tasteSig}`
+    const cacheKey = `v${memeCache.version}|${category}|${q}|${mode}|${effectiveSeed}|${regions.join(',')}|${languages.join(',')}|${includeInternational ? 1 : 0}|${intlRatio}|${topics.join(',')}|${tasteSig}`
     let cached = forceRefresh ? null : getRankedFromCache(cacheKey)
     let detectedMode = cached?.detectedMode ?? (mode === 'auto' ? 'name' : mode)
     let ranked = cached?.ranked
@@ -778,7 +772,7 @@ export async function listMemes(req, res) {
         ranked = dedupeByImageUrl(searchRes.items)
         detectedMode = searchRes.detectedMode
       } else {
-        const prefs = { regions, languages, includeInternational, intlRatio, topics: [] }
+        const prefs = { regions, languages, includeInternational, intlRatio, topics }
         const scored = pool.map(item => ({
           ...item,
           _score: scoreMemeCandidate(item, { prefs, taste, seed: effectiveSeed }),
@@ -796,11 +790,9 @@ export async function listMemes(req, res) {
         }
 
         const weights = computeRegionWeights({ regions, languages, includeInternational, intlRatio })
-        const isStrictCat = STRICT_CATEGORIES.has(category)
-        for (const key of Object.keys(buckets)) {
-          if (!weights[key] && (isStrictCat || key !== 'global' || includeInternational)) {
-            weights[key] = isStrictCat ? 0.25 : key === 'global' ? 0.12 : 0.04
-          }
+        // Explicit category browsing works even outside the preferred region.
+        if (STRICT_CATEGORIES.has(category)) {
+          for (const key of Object.keys(buckets)) weights[key] ||= 0.25
         }
 
         const interleaved = interleaveByRegion(buckets, weights, Math.max(pool.length, 400), 2)
@@ -811,60 +803,28 @@ export async function listMemes(req, res) {
       setRankedCache(cacheKey, { ranked, detectedMode })
     }
 
-    // Strict unseen filtering: NEVER repeat seen memes while unseen memes remain
-    let available = !q && excludeSet.size > 0
-      ? ranked.filter(item => !excludeSet.has(item.id))
-      : ranked
-
-    let pageItems
-    let nextOffset
-    let nextCycle = cycle
-    let nextRefill = false
-    let hasMore
-    let recycled = false
-
-    if (!q && excludeSet.size > 0 && available.length === 0 && ranked.length > 0) {
-      // Truly exhausted the entire pool: attempt one live upstream refill right now
-      await refillEndlessPool(category).catch(() => {})
-      const freshPool = category === 'all'
-        ? memeCache.items
-        : STRICT_CATEGORIES.has(category)
-          ? memeCache.items.filter(item => item.category === category)
-          : memeCache.items.filter(item => item.category === category || (item.tags || []).includes(category))
-      const brandNew = dedupeByImageUrl(freshPool.filter(item => !excludeSet.has(item.id)))
-      if (brandNew.length > 0) {
-        pageItems = brandNew.slice(0, limit)
-        nextOffset = 0
-        nextRefill = brandNew.length <= limit * 2
-        hasMore = true
-      } else {
-        // Truly exhausted even after refill: signal recycled so client resets its seen cycle cleanly
-        recycled = true
-        nextCycle = cycle + 1
-        offset = 0
-        // Reverse/shuffle order so recycled items don't replay page 1 identically
-        pageItems = ranked.slice().reverse().slice(0, limit)
-        nextOffset = pageItems.length
-        nextRefill = true
-        hasMore = true
-      }
-    } else if (!q) {
-      const sliceSource = excludeSet.size > 0 ? available : ranked
-      const sliceStart = excludeSet.size > 0 ? 0 : offset
-      pageItems = sliceSource.slice(sliceStart, sliceStart + limit)
-      nextOffset = sliceStart + pageItems.length
-      // Trigger live upstream refill ahead of running out — never pad with already-seen memes!
-      const remaining = sliceSource.length - nextOffset
-      if (remaining <= limit * 2) {
-        nextCycle = cycle + 1
-        nextRefill = true
-      }
-      hasMore = ranked.length > 0
-    } else {
-      pageItems = ranked.slice(offset, offset + limit)
-      nextOffset = offset + pageItems.length
-      hasMore = nextOffset < ranked.length
+    // With exclusions the cursor refers to the original ranking, while the
+    // next page always starts at the first remaining candidate.
+    let available = ranked.filter(item => !excludeSet.has(item.id))
+    const recentIds = req.body?.recentIds
+    if (forceRefresh && !q && !offset && Array.isArray(recentIds) && recentIds.length) {
+      // Promote unseen posts. A small category still rotates even when the
+      // viewer has seen every post. Never reintroduce hidden or paged IDs.
+      const recent = new Set(recentIds.slice(0, 40))
+      available = [...available.filter(item => !recent.has(item.id)), ...available.filter(item => recent.has(item.id))]
+      if (available.length > 1 && available[0].id === recentIds[0]) available.push(available.shift())
     }
+    const start = excludeSet.size ? 0 : offset
+    // Mix a playable clip into discovery without overwhelming image posts.
+    if (category === 'all' && !q && limit >= 8 && (!offset || !excludeSet.size)) {
+      const clipAt = available.findIndex(item => item.videoUrl)
+      if (clipAt >= limit) available.splice(6, 0, ...available.splice(clipAt, 1))
+    }
+    const pageItems = available.slice(start, start + limit)
+    const nextOffset = start + pageItems.length
+    const remaining = Math.max(0, available.length - nextOffset)
+    const nextRefill = category !== 'videos' && !q && remaining === 0 && !cursorState.refill && pageItems.length === limit
+    const hasMore = remaining > 0 || nextRefill
 
     const mixSummary = {}
     for (const item of pageItems) {
@@ -897,15 +857,13 @@ export async function listMemes(req, res) {
     res.json({
       items: pageItems,
       total: ranked.length,
-      unseenRemaining: !q ? Math.max(0, available.length - pageItems.length) : Math.max(0, ranked.length - nextOffset),
+      unseenRemaining: remaining,
       totalEstimate: ranked.length,
       hasMore,
-      recycled,
-      nextCursor: hasMore ? encodeCursor(nextOffset, baseSeed, nextCycle, nextRefill) : null,
+      nextCursor: hasMore ? encodeCursor(nextOffset, effectiveSeed, 0, nextRefill) : null,
       mixSummary,
       categoryCounts,
       detectedMode,
-      cycle: nextCycle,
       warmed: memeCache.hasExternal,
     })
   } catch {

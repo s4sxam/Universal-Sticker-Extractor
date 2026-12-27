@@ -127,11 +127,11 @@ export default function CommandPalette({
               </Command.Item>
               <Command.Item
                 value="community gallery"
-                onSelect={() => run(() => navigate('/shared'))}
+                onSelect={() => run(() => navigate('/shared?tab=community'))}
               >
                 <Share2 size={16} />
                 <span>Community Gallery</span>
-                <span className="cmdk-item-hint">/shared</span>
+                <span className="cmdk-item-hint">/shared?tab=community</span>
               </Command.Item>
             </Command.Group>
 

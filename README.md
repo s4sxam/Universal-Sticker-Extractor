@@ -1,6 +1,6 @@
 # Universal Sticker Extractor
 
-Open a Telegram sticker ZIP, preview static and animated stickers, and batch-export them for use in other apps. You can also design stickers, memes, and Stories in the browser. Local ZIP extraction and editing stay on your device. Cloud sharing is optional and uses Google sign-in.
+Open a Telegram sticker ZIP, preview static and animated stickers, and batch-export them for use in other apps. You can also design stickers, memes, and Stories in the browser. Local ZIP extraction and editing stay on your device. You can share a meme file or copy its source link without signing in. Publishing a post and following creators use Google sign-in.
 
 **[Try the web app](https://telegram-sticker-extractor.vercel.app/)** · **[Download the offline edition](../../releases/latest)** · **[Run from source](#run-from-source)**
 
@@ -24,8 +24,10 @@ To try it without signing in, open the web app and click **Try sample pack**. Se
 - **Flexible Uploads**: Upload single or multiple memes and stickers (`PNG`, `JPG`, `WebP`, `GIF`, `AVIF`, `SVG`), drag and drop images or `.zip` sticker packs straight onto the canvas, import a sticker ZIP inside Studio, or pick from community shared stickers.
 - **Creative Tools**: Layered canvas (`konva` / `react-konva`), fonts, curved text, shapes, brushes, on-device background removal (`onnxruntime-web` / plain cutout), motion animations, **GIF/MP4/PNG/JPG/WebP/Story** export, IndexedDB autosave (**My stickers**), and portable `.zip` project backups.
 
-### 3. Google Sign-In & Community Sticker Sharing
-- Sign in with **Google** (`src/firebase/auth.jsx`) via the header or navigation drawer.
+### 3. Community and sharing
+- Open **Community** at `/shared`. Pick a topic or **Videos**, tap a post to enlarge it, then swipe or use the arrow keys. Zoom in on pictures or use the video controls. Pull down at the top or press **Refresh** for a new selection.
+- **For you** uses your selected topics, regions and languages along with interactions saved on this device. Six original silent MP4 clips are bundled in `public/memes` so the Videos tab still works when Reddit is unavailable.
+- **Share** offers source links, downloads, and image copying or device sharing where supported. For community publishing, sign in with Google from the header or navigation drawer. Videos can be shared directly. The gallery accepts image posts.
 - Publish creations directly from **Studio** (via the top-bar **Share** button or Export), from the **Pack Inspector**, or by uploading an image directly on **`/shared`**.
 - Choose **Public** (listed in the Community Gallery at `/shared`) or **Unlisted** (accessible via `/share/:id`), add captions and up to 5 tags, like community stickers, manage visibility or delete your own uploads, and open any shared sticker directly in **Sticker Studio** for remixing.
 
@@ -37,7 +39,7 @@ To try it without signing in, open the web app and click **Try sample pack**. Se
 
 - **Frontend**: React 18, Vite 5, React Router 6, Zustand, Lucide React
 - **Canvas & Media**: Konva / React Konva, JSZip, Lottie-Web, Pako, Gifenc, jsPDF, ONNX Runtime Web (`u2netp.onnx`)
-- **Backend & Persistence**: Firebase Authentication (Google Sign-In), Cloud Firestore (`firestore.rules` + `firebase-blueprint.json`), Dexie (IndexedDB local autosave)
+- **Backend and persistence** use Supabase Auth and Postgres by default, with Dexie for local autosave and an optional Firebase backend.
 - **Testing & Linting**: Node.js built-in test runner (`node --test`), ESLint + `@firebase/eslint-plugin-security-rules`
 
 ## Run From Source
@@ -62,11 +64,23 @@ The development server starts at `http://localhost:3000`.
 | `npm run preview` | Preview the built `dist/` bundle locally |
 | `npm run standalone` | Build single-file offline HTML edition (`standalone/Universal-Sticker-Extractor.html`) |
 
-## Firebase & Environment Setup
+## Community setup
 
-- **Firebase Config**: Client configuration lives in `firebase-applet-config.json` and initializes in `src/firebase/config.js`.
-- **Firestore Schema & Rules**: Collection schemas are documented in `firebase-blueprint.json` with matching access control and validation in `firestore.rules`.
-- **Environment Variables**: Copy `.env.example` if configuring optional integrations:
+This copy uses the Supabase project in `supabase/client.json`. It contains the project URL and a public browser key. The migrations under `supabase/migrations/` have already been applied to this project. For a different project, run them in filename order and set both `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in your build environment. Keep database passwords, secret keys, service-role keys and Google client secrets out of the client and Git.
+
+### Enable Google sign-in
+
+1. In [Google Cloud](https://console.cloud.google.com/auth/clients), create or edit a web OAuth client. Add the callback for this project, `https://pgrtpycygelffcltuihz.supabase.co/auth/v1/callback`, to the authorized redirect URIs. For another project, use its callback from Supabase.
+2. Enable Google in [Supabase Auth providers](https://supabase.com/dashboard/project/pgrtpycygelffcltuihz/auth/providers) and save the client ID and secret there. See [Supabase's Google setup guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google).
+3. In [URL Configuration](https://supabase.com/dashboard/project/pgrtpycygelffcltuihz/auth/url-configuration), set the Site URL to the deployed origin. Add each origin you use with the exact path and query `/?community-auth=1` to Redirect URLs. Examples include `https://universal-sticker-extractordev.vercel.app/?community-auth=1`, `https://telegram-sticker-extractor.vercel.app/?community-auth=1` and `http://localhost:3000/?community-auth=1`.
+4. Test sign-in from the deployed site, publish an unlisted image, and open its link in a separate signed-out browser. Check that it stays out of the public gallery.
+
+Supabase and Firebase have separate users and posts. This switch does not copy old data. To use existing Firestore posts and Firebase accounts, set `VITE_COMMUNITY_BACKEND=firebase` and rebuild. The original configuration and rules remain in `firebase-applet-config.json` and `firestore.rules`.
+
+### Other environment variables
+
+Copy `.env.example` for optional integrations.
+
   - `VITE_TELEGRAM_PACK_IMPORT=0` — Set to `1` only when running the optional Telegram pack import backend (`/api/pack` in `integrations/telegram/`).
   - `APP_URL` — Optional canonical base URL used during static prerendering (`npm run build`).
 
@@ -79,7 +93,7 @@ The development server starts at `http://localhost:3000`.
 │   ├── components/         # Layout (header/drawer/footer), upload, preview, dialogs, editors, panels
 │   ├── data/               # Page titles/descriptions, Schema.org JSON-LD, FAQ, guides, presets
 │   ├── db/                 # Dexie IndexedDB storage for Studio projects & recent packs
-│   ├── firebase/           # Firebase initialization, error mapping, and Google Auth provider
+│   ├── firebase/           # Shared auth provider and optional Firebase integration
 │   ├── hooks/              # ZIP extractor state hook (useZipExtractor)
 │   ├── i18n/               # English & Hindi translations
 │   ├── routes/             # Home, Creative/Studio loader, Shared gallery/detail, Guides, Info pages

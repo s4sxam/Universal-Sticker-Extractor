@@ -1,0 +1,63 @@
+.meme-viewer {
+  position: fixed;
+  margin: auto;
+  width: min(94vw, 1024px);
+  height: min(94dvh, 1100px);
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  border-radius: 22px;
+  border: 1px solid #ffffff24;
+  background: #121215;
+  color: #fff;
+  overflow: hidden;
+}
+.meme-viewer::backdrop { background: rgb(5 5 8 / .86); backdrop-filter: blur(9px); }
+.viewer-shell { display: grid; height: 100%; grid-template-rows: auto minmax(0, 1fr) auto; }
+.viewer-shell > header, .viewer-shell > footer, .viewer-shell > footer div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.viewer-shell > header, .viewer-shell > footer { padding: 12px 18px; }
+.viewer-shell > header > div, .viewer-shell > footer div { flex: 1; min-width: 0; }
+.viewer-shell > header strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer-shell > header span { color: #c1c1ca; font-size: .86rem; }
+.viewer-shell > footer div { justify-content: center; }
+.viewer-shell button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  gap: 8px;
+  background: #ffffff10;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-weight: 650;
+  border-radius: 14px;
+}
+.viewer-shell button:hover { background: #ffffff25; }
+.viewer-shell button.viewer-share { background: var(--gold); color: var(--ink); }
+.viewer-shell button:disabled { opacity: .3; }
+.viewer-shell svg { width: 20px; height: 20px; }
+.viewer-stage { min-height: 0; min-width: 0; overflow: hidden; display: grid; place-items: center; background: #060608; }
+.viewer-stage video, .viewer-image, .viewer-image img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.viewer-stage { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.viewer-image { overflow: auto; overscroll-behavior: contain; position: relative; }
+.viewer-image .viewer-preview { position: absolute; inset: 0; pointer-events: none; }
+.viewer-image .is-loading { opacity: 0; }
+.viewer-image:has(.is-loading)::after {
+  content: ""; position: absolute; top: 18px; right: 18px; width: 18px; height: 18px;
+  border: 2px solid #ffffff55; border-top-color: #fff; border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+.viewer-image img { display: block; cursor: zoom-in; }
+.viewer-image.zoomed img { width: 200%; height: auto; min-height: 100%; max-width: none; cursor: zoom-out; }
+@media (max-width: 700px) {
+  .meme-viewer { width: 100%; height: 100dvh; border: 0; border-radius: 0; }
+  .viewer-shell > header { padding: max(10px, env(safe-area-inset-top)) 10px 10px; }
+  .viewer-shell > footer { padding: 12px 10px max(14px, env(safe-area-inset-bottom)); }
+  .viewer-shell button { padding: 0 10px; }
+  .viewer-shell > footer span { display: none; }
+}

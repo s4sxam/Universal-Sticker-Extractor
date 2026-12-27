@@ -43,7 +43,7 @@ export function PrivacyPage() {
     </section>
     <section>
       <h2>Optional accounts, cloud sharing &amp; meme proxy</h2>
-      <p>Core ZIP extraction and Studio editing require no account. If you choose to sign in with Google (Firebase Authentication), your account, custom creator profile (display name, @username, bio, avatar), shared stickers, likes, and follows are stored in Google Cloud Firestore so others can browse and follow your drops. You can edit visibility or delete your shared stickers at any time.</p>
+      <p>Core ZIP extraction and Studio editing require no account. If you sign in with Google, this site stores your account, creator profile, shared stickers, likes, and follows with its configured community provider (Supabase or Firebase). You can edit visibility or delete your shared stickers at any time.</p>
       <p>When browsing Popular Memes or fetching a link via <code>/api/fetch-meme</code>, our server proxies public HTTPS meme feeds and images (with SSRF, MIME, and size protections) so your browser avoids cross-origin blocks. Fetched URL bytes are returned directly with <code>no-store</code> headers and are not saved to user accounts.</p>
       <p>On deployments with Telegram import enabled, importing a public pack sends its name to the import service and Telegram. External services have their own privacy policies.</p>
     </section>
