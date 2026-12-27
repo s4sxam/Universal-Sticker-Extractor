@@ -1,25 +1,29 @@
 import { isIP } from 'node:net'
-import { videoMemes, redditVideo } from './video-memes.js'
+import { redditVideo } from './video-memes.js'
 import { computeRegionWeights, interleaveByRegion } from '../src/services/regionMix.js'
 import { searchMemes } from '../src/services/memeSearch.js'
 import { dedupeByDHash } from '../src/services/dhash.js'
 import { scoreMemeCandidate, mmrRerank } from '../src/services/tasteProfile.js'
 
-const MAX_VIDEO_BYTES = (process.env.VERCEL === '1' ? 12 : 32) * 1024 * 1024
+const MAX_VIDEO_BYTES = (process.env.VERCEL === '1' ? 12 : 24) * 1024 * 1024
+const MAX_CLIP_FILE_BYTES = 12 * 1024 * 1024
 const CACHE_ITEM_MAX_BYTES = 4 * 1024 * 1024
-const CACHE_TTL_MS = 10 * 60 * 1000
-const CATEGORY_REFRESH_COOLDOWN_MS = 15 * 1000
+const CACHE_TTL_MS = 15 * 60 * 1000
+const CATEGORY_REFRESH_COOLDOWN_MS = 20 * 1000
 const RANKED_CACHE_TTL_MS = 60 * 1000
 const RANKED_CACHE_MAX = 80
-const VIDEO_CACHE_MAX_ENTRIES = process.env.VERCEL === '1' ? 12 : 120
-const VIDEO_CACHE_MAX_BYTES = (process.env.VERCEL === '1' ? 8 : 48) * 1024 * 1024
+const VIDEO_CACHE_MAX_ENTRIES = process.env.VERCEL === '1' ? 16 : 240
+const VIDEO_CACHE_MAX_BYTES = (process.env.VERCEL === '1' ? 8 : 80) * 1024 * 1024
 const VIDEO_CACHE_TTL_MS = 30 * 60 * 1000
 const UPSTREAM_TIMEOUT_MS = 5000
 const PROXY_TIMEOUT_MS = 15_000
+const MAX_CLIP_DURATION_SEC = 60
 
+// Exact static allowlist of verified MP4/thumbnail hosts (zero wildcards).
 const ALLOWED_VIDEO_HOSTS = new Set([
   'v.redd.it',
-  'i.redd.it',
+  'koreus.tv',
+  'videos.danksquad.org',
 ])
 
 const ALLOWED_THUMB_HOSTS = new Set([
@@ -27,87 +31,98 @@ const ALLOWED_THUMB_HOSTS = new Set([
   'b.thumbs.redditmedia.com',
   'preview.redd.it',
   'external-preview.redd.it',
-  'i.redd.it',
+  'koreus.tv',
+  'videos.danksquad.org',
 ])
 
-const ALLOWED_VIDEO_MIMES = new Set([
+const ALLOWED_PROXY_MIMES = new Set([
   'video/mp4',
   'video/webm',
-  'image/gif',
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
 ])
 
-const VIDEO_EXT_RE = /\.(mp4|webm|gif)$/i
-const GIF_EXT_RE = /\.gif$/i
+function resolveSafeContentType(rawMime, parsedUrl, kind) {
+  if (ALLOWED_PROXY_MIMES.has(rawMime)) {
+    return rawMime === 'image/jpg' ? 'image/jpeg' : rawMime
+  }
+  if (kind === 'video' && rawMime === 'application/octet-stream') {
+    if (/\.mp4$/i.test(parsedUrl.pathname)) return 'video/mp4'
+    if (/\.webm$/i.test(parsedUrl.pathname)) return 'video/webm'
+  }
+  return null
+}
+
+const MP4_EXT_RE = /\.(mp4|webm)$/i
+const THUMB_EXT_RE = /\.(jpe?g|png|webp)$/i
 const SPAM_TITLE_RE = /\b(telegram\s*@|t\.me\/|onlyfans|crypto\s*airdrop|join\s+my\s+(server|channel|group)|dm\s+for\s+promo|link\s+in\s+bio)\b/i
 
 const STRICT_CATEGORIES = new Set([
   'trending',
+  'funny',
+  'reactions',
   'gaming',
   'animals',
-  'reactions',
-  'bollywood',
-  'cricket',
   'anime',
   'coding',
   'wholesome',
 ])
 
-const REDDIT_VIDEO_FEEDS = {
-  trending: [
-    { sub: 'memes', count: 35, region: 'global', language: 'en', tags: ['trending', 'video', 'meme'] },
-    { sub: 'funny', count: 30, region: 'global', language: 'en', tags: ['trending', 'video', 'funny'] },
-    { sub: 'gif', count: 35, region: 'global', language: 'en', tags: ['trending', 'gif', 'reaction'] },
-    { sub: 'perfectloops', count: 25, region: 'global', language: 'en', tags: ['trending', 'gif', 'loop'] },
-  ],
-  reactions: [
-    { sub: 'reactiongifs', count: 40, region: 'global', language: 'en', tags: ['reactions', 'gif', 'reaction'] },
-    { sub: 'HighQualityGifs', count: 25, region: 'global', language: 'en', tags: ['reactions', 'gif', 'funny'] },
-  ],
-  gaming: [
-    { sub: 'gamingmemes', count: 35, region: 'global', language: 'en', tags: ['gaming', 'video', 'friends'] },
-    { sub: 'gaming', count: 30, region: 'global', language: 'en', tags: ['gaming', 'video'] },
-    { sub: 'GamePhysics', count: 25, region: 'global', language: 'en', tags: ['gaming', 'video', 'funny'] },
-  ],
-  animals: [
-    { sub: 'catgifs', count: 35, region: 'global', language: 'en', tags: ['animals', 'cat', 'pets', 'gif'] },
-    { sub: 'StartledCats', count: 30, region: 'global', language: 'en', tags: ['animals', 'cat', 'pets', 'video'] },
-    { sub: 'AnimalsBeingDerps', count: 30, region: 'global', language: 'en', tags: ['animals', 'pets', 'funny'] },
-  ],
-  bollywood: [
-    { sub: 'BollywoodMemes', count: 35, region: 'in', language: 'hi', tags: ['bollywood', 'hindi', 'desi', 'video'] },
-    { sub: 'desimemes', count: 35, region: 'in', language: 'hi', tags: ['bollywood', 'desi', 'hindi', 'video'] },
-    { sub: 'IndianMeyMeys', count: 30, region: 'in', language: 'hi', tags: ['bollywood', 'indian', 'desi'] },
-  ],
-  cricket: [
-    { sub: 'CricketShitpost', count: 35, region: 'in', language: 'cricket', tags: ['cricket', 'ipl', 'sports', 'video'] },
-    { sub: 'cricketmemes', count: 25, region: 'in', language: 'cricket', tags: ['cricket', 'sports'] },
-  ],
-  anime: [
-    { sub: 'Animemes', count: 35, region: 'jp', language: 'ja', tags: ['anime', 'manga', 'video'] },
-    { sub: 'AnimeFunny', count: 30, region: 'jp', language: 'ja', tags: ['anime', 'funny', 'gif'] },
-    { sub: 'animegifs', count: 35, region: 'jp', language: 'ja', tags: ['anime', 'gif', 'reaction'] },
-  ],
-  coding: [
-    { sub: 'ProgrammerHumor', count: 35, region: 'global', language: 'en', tags: ['coding', 'programming', 'dev'] },
-    { sub: 'codingmemes', count: 30, region: 'global', language: 'en', tags: ['coding', 'dev'] },
-  ],
-  wholesome: [
-    { sub: 'wholesomegifs', count: 35, region: 'global', language: 'en', tags: ['wholesome', 'positive', 'gif'] },
-    { sub: 'MadeMeSmile', count: 25, region: 'global', language: 'en', tags: ['wholesome', 'happy'] },
-  ],
+/**
+ * Verified, free, no-API-key MP4 video clip sources (NO GIFs, NO prototype clips).
+ * - PeerTube instances return real fragmented MP4s (240p-480p preferred for instant start).
+ * - Reddit hot.json adds native v.redd.it MP4s when reachable from the host IP.
+ */
+const PEERTUBE_FEEDS = [
+  {
+    host: 'koreus.tv',
+    label: 'koreus.tv',
+    sorts: ['-trending', '-views'],
+    defaultCategory: 'funny',
+    region: 'global',
+    language: 'en',
+    tags: ['video', 'viral', 'funny', 'clip'],
+    perPage: 30,
+  },
+  {
+    host: 'videos.danksquad.org',
+    label: 'danksquad.org',
+    sorts: ['-likes', '-views'],
+    defaultCategory: 'trending',
+    region: 'global',
+    language: 'en',
+    tags: ['video', 'meme', 'clip', 'reaction'],
+    perPage: 30,
+  },
+]
+
+const REDDIT_VIDEO_SUBS = {
+  trending: 'memes+funny',
+  funny: 'funny+Unexpected',
+  reactions: 'reactionvideos+youseeingthisshit',
+  gaming: 'gaming+GamePhysics',
+  animals: 'StartledCats+AnimalsBeingDerps',
+  anime: 'anime+Animemes',
+  coding: 'ProgrammerHumor',
+  wholesome: 'MadeMeSmile+aww',
 }
 
 const GENERIC_TITLES = new Set([
-  'meirl', 'me_irl', 'anime_irl', 'animeirl', 'title', 'meme', 'real', 'true', 'relatable', 'mood', 'gif', 'video',
+  'video', 'clip', 'meme', 'test', 'untitled', 'movie', 'short', 'real', 'true',
 ])
 
-const LOCAL_VIDEO_CATEGORY_MAP = {
-  clip_deploy: 'coding',
-  clip_exam: 'trending',
-  clip_battery: 'reactions',
-  clip_payday: 'trending',
-  clip_wifi: 'coding',
-  clip_squad: 'gaming',
+function inferVideoCategory(title, fallback) {
+  const s = String(title || '').toLowerCase()
+  if (/\b(cat|cats|chat|dog|dogs|chien|puppy|kitten|bird|bear|duck|monkey|animal|pet)\b/.test(s)) return 'animals'
+  if (/\b(game|gaming|minecraft|fortnite|gta|csgo|fps|steam|switch|xbox|ps5|speedrun|boss|server|homelab)\b/.test(s)) return 'gaming'
+  if (/\b(anime|manga|touhou|hololive|vtuber|naruto|goku|jojo|higurashi|waifu|kawaii|nipah|japanese)\b/.test(s)) return 'anime'
+  if (/\b(code|coding|dev|linux|python|bug|deploy|git|programmer|tech|ai|robot|server|computer)\b/.test(s)) return 'coding'
+  if (/\b(smile|wholesome|cute|hug|rescue|baby|happy|love|friendship|kind)\b/.test(s)) return 'wholesome'
+  if (/\b(react|reaction|wtf|omg|face|when|maybe|noooo|wait)\b/.test(s)) return 'reactions'
+  if (/\b(fail|funny|prank|joke|laugh|lol|drôle|meme|shitpost|ballin|parody)\b/.test(s)) return 'funny'
+  return fallback
 }
 
 function normalizeUrlKey(rawUrl) {
@@ -118,7 +133,7 @@ function normalizeUrlKey(rawUrl) {
 
 function normalizeTitleKey(rawTitle) {
   const cleaned = String(rawTitle || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-  if (cleaned.length < 14 || GENERIC_TITLES.has(cleaned.replace(/\s+/g, ''))) return ''
+  if (cleaned.length < 10 || GENERIC_TITLES.has(cleaned.replace(/\s+/g, ''))) return ''
   return cleaned
 }
 
@@ -138,30 +153,51 @@ function isSafeAllowedUrl(rawUrl, allowlist) {
   return parsed
 }
 
-function isSafeVideoUrl(rawUrl) {
+function isSafeProxyTarget(rawUrl) {
   const parsed = isSafeAllowedUrl(rawUrl, ALLOWED_VIDEO_HOSTS)
-  if (!parsed) return null
-  if (!VIDEO_EXT_RE.test(parsed.pathname) && !/\/DASH_\d+$/i.test(parsed.pathname)) return null
-  return parsed
+  if (parsed && (MP4_EXT_RE.test(parsed.pathname) || /\/DASH_\d+$/i.test(parsed.pathname))) {
+    return { parsed, kind: 'video' }
+  }
+  const thumbParsed = isSafeAllowedUrl(rawUrl, ALLOWED_THUMB_HOSTS)
+  if (thumbParsed && THUMB_EXT_RE.test(thumbParsed.pathname)) {
+    return { parsed: thumbParsed, kind: 'image' }
+  }
+  return null
 }
 
 function toVideoProxyUrl(rawUrl) {
   return '/api/meme-video?url=' + encodeURIComponent(rawUrl)
 }
 
-function toImageProxyUrl(rawUrl) {
-  return '/api/meme-image?url=' + encodeURIComponent(rawUrl)
-}
-
-function enrichCurated() {
-  const now = Date.now()
-  return videoMemes.map((entry, idx) => ({
-    ...entry,
-    category: LOCAL_VIDEO_CATEGORY_MAP[entry.id] || 'trending',
-    proxyVideoUrl: entry.videoUrl,
-    likes: 1200 + (videoMemes.length - idx) * 180,
-    createdAtMs: now - (idx + 1) * 3_600_000,
-  }))
+function pickBestMp4File(videoDetail, host) {
+  const allFiles = [
+    ...(Array.isArray(videoDetail?.files) ? videoDetail.files : []),
+    ...(Array.isArray(videoDetail?.streamingPlaylists)
+      ? videoDetail.streamingPlaylists.flatMap(p => (Array.isArray(p?.files) ? p.files : []))
+      : []),
+  ]
+  const candidates = []
+  for (const f of allFiles) {
+    const rawUrl = f?.fileUrl
+    if (!rawUrl || !MP4_EXT_RE.test(rawUrl.split('?')[0])) continue
+    const safe = isSafeAllowedUrl(rawUrl, ALLOWED_VIDEO_HOSTS)
+    if (!safe || safe.hostname.toLowerCase() !== host) continue
+    const size = Number(f.size) || 0
+    if (size > MAX_CLIP_FILE_BYTES) continue
+    const res = Number(f?.resolution?.id) || 0
+    candidates.push({ url: safe.toString(), size, res })
+  }
+  if (!candidates.length) return null
+  // Prefer compact 360p / 480p / 240p fragmented MP4s so playback starts instantaneously.
+  const rank = c => {
+    if (c.res === 360) return 0
+    if (c.res === 480) return 1
+    if (c.res === 240) return 2
+    if (c.res > 0 && c.res <= 720) return 3
+    return 4
+  }
+  candidates.sort((a, b) => rank(a) - rank(b) || (a.size || 99999999) - (b.size || 99999999))
+  return candidates[0]
 }
 
 let videoCache = {
@@ -237,126 +273,95 @@ function setMediaCache(key, buffer, contentType) {
   }
 }
 
-function pickPreviewProxy(previews) {
-  if (!Array.isArray(previews) || !previews.length) return undefined
-  const valid = []
-  for (const url of previews) {
-    const parsed = isSafeAllowedUrl(url, ALLOWED_THUMB_HOSTS)
-    if (parsed && parsed.hostname === 'preview.redd.it') {
-      valid.push({ raw: url, width: Number(parsed.searchParams.get('width')) || 0 })
-    }
-  }
-  if (!valid.length) return undefined
-  const preferred =
-    valid.find(v => v.width === 640) ||
-    valid.find(v => v.width >= 480 && v.width <= 960) ||
-    valid[valid.length - 1]
-  return toImageProxyUrl(preferred.raw)
-}
+async function fetchPeerTubeFeed(feed, { sort, start = 0, limitDetails = 10, search = '' } = {}) {
+  const params = new URLSearchParams({
+    isLocal: 'true',
+    count: String(feed.perPage),
+    start: String(start),
+    sort: sort || feed.sorts[0],
+    nsfw: 'false',
+  })
+  if (search) params.set('search', search)
+  const listData = await fetchJsonWithTimeout(`https://${feed.host}/api/v1/videos?${params.toString()}`)
+  const shorts = (Array.isArray(listData?.data) ? listData.data : [])
+    .filter(v => v && !v.nsfw && !v.isLive && v.uuid && v.duration >= 2 && v.duration <= MAX_CLIP_DURATION_SEC)
+    .filter(v => !SPAM_TITLE_RE.test(String(v.name || '')))
+    .slice(0, limitDetails)
 
-function mapMemeApiGifPost(raw, category, feed, idx) {
-  if (!raw || raw.nsfw || raw.spoiler || raw.stickied) return null
-  const safe = isSafeVideoUrl(raw.url)
-  if (!safe || !GIF_EXT_RE.test(safe.pathname)) return null
-  const title = String(raw.title || '').trim().slice(0, 110)
-  if (!title || SPAM_TITLE_RE.test(title)) return null
-  const subName = String(raw.subreddit || feed.sub).trim()
-  const rawKey = String(raw.postLink || safe.pathname).replace(/[^a-zA-Z0-9_-]/g, '').slice(-22)
-  const videoUrl = safe.toString()
-  const previewProxyUrl = pickPreviewProxy(raw.preview)
-  return {
-    id: `vgif_${category.slice(0, 4)}_${subName.toLowerCase().slice(0, 6)}_${rawKey}`,
-    title,
-    category,
-    mediaType: 'gif',
-    region: feed.region,
-    language: feed.language,
-    source: 'r/' + subName,
-    author: String(raw.author || subName).slice(0, 40),
-    imageUrl: videoUrl,
-    proxyUrl: previewProxyUrl || toVideoProxyUrl(videoUrl),
-    previewProxyUrl,
-    videoUrl,
-    proxyVideoUrl: toVideoProxyUrl(videoUrl),
-    width: 0,
-    height: 0,
-    aspectRatio: 1,
-    duration: 0,
-    likes: Math.max(0, Number(raw.ups) || 0),
-    tags: [...feed.tags],
-    createdAtMs: Date.now() - (idx + 1) * 900_000,
-  }
-}
-
-function mapRedditVideoPost(raw, category, feed) {
-  const mapped = redditVideo(raw)
-  if (!mapped || SPAM_TITLE_RE.test(mapped.title)) return null
-  const safeVideo = isSafeVideoUrl(mapped.videoUrl)
-  if (!safeVideo) return null
-  const safeThumb = isSafeAllowedUrl(mapped.imageUrl, ALLOWED_THUMB_HOSTS)
-  return {
-    ...mapped,
-    id: `vmp4_${category.slice(0, 4)}_${String(raw.id || '').slice(0, 16)}`,
-    category,
-    region: feed.region,
-    language: feed.language,
-    tags: [...new Set([...feed.tags, ...mapped.tags])],
-    proxyUrl: safeThumb ? toImageProxyUrl(safeThumb.toString()) : mapped.proxyUrl,
-    proxyVideoUrl: toVideoProxyUrl(safeVideo.toString()),
-  }
-}
-
-async function fetchVideoCategory(category, sample = false) {
-  const sources = REDDIT_VIDEO_FEEDS[category] || []
-  const feeds = sample ? sources.slice(0, 2) : sources
-  if (!feeds.length) return []
-
-  const tasks = []
-  // 1) Animated GIF/loop posts via meme-api.com (no auth, resilient)
-  for (const feed of feeds) {
-    tasks.push(
-      fetchJsonWithTimeout(`https://meme-api.com/gimme/${encodeURIComponent(feed.sub)}/${feed.count}`)
-        .then(data => ({ kind: 'gif', feed, items: Array.isArray(data?.memes) ? data.memes : [] }))
-    )
-  }
-  // 2) Native v.redd.it video posts via Reddit hot.json (skipped gracefully if blocked)
-  const subList = feeds.map(f => encodeURIComponent(f.sub)).join('+')
-  tasks.push(
-    fetchJsonWithTimeout(`https://www.reddit.com/r/${subList}/hot.json?limit=60&raw_json=1`)
-      .then(data => ({ kind: 'mp4', feed: feeds[0], items: data?.data?.children || [] }))
+  // Resolve compact MP4 URLs in parallel (capped concurrency per feed call)
+  const resolved = await Promise.allSettled(
+    shorts.map(async v => {
+      const detail = await fetchJsonWithTimeout(`https://${feed.host}/api/v1/videos/${encodeURIComponent(v.uuid)}`, 4500)
+      const mp4 = pickBestMp4File(detail, feed.host)
+      if (!mp4) return null
+      const title = String(v.name || 'Video meme').trim().slice(0, 110)
+      if (!title || SPAM_TITLE_RE.test(title)) return null
+      const thumbRaw = v.thumbnailPath ? `https://${feed.host}${v.thumbnailPath}` : ''
+      const safeThumb = isSafeAllowedUrl(thumbRaw, ALLOWED_THUMB_HOSTS)
+      const category = inferVideoCategory(title, feed.defaultCategory)
+      const titleWords = title.toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').split(/\s+/).filter(w => w.length >= 3).slice(0, 6)
+      const publishedMs = Date.parse(v.publishedAt || v.createdAt || '')
+      return {
+        id: `pt_${feed.host.replace(/[^a-z0-9]/g, '').slice(0, 8)}_${String(v.uuid).replace(/-/g, '').slice(0, 16)}`,
+        title,
+        category,
+        mediaType: 'video',
+        region: feed.region,
+        language: v.language?.id || feed.language,
+        source: feed.label,
+        author: String(v.account?.displayName || v.account?.name || feed.label).slice(0, 40),
+        imageUrl: safeThumb ? safeThumb.toString() : '',
+        proxyUrl: safeThumb ? toVideoProxyUrl(safeThumb.toString()) : '',
+        previewProxyUrl: safeThumb ? toVideoProxyUrl(safeThumb.toString()) : '',
+        videoUrl: mp4.url,
+        proxyVideoUrl: toVideoProxyUrl(mp4.url),
+        postUrl: `https://${feed.host}/videos/watch/${encodeURIComponent(v.uuid)}`,
+        width: mp4.res ? Math.round(mp4.res * 16 / 9) : 640,
+        height: mp4.res || 360,
+        aspectRatio: 16 / 9,
+        resolution: mp4.res || 0,
+        sizeBytes: mp4.size || 0,
+        duration: Math.round(Number(v.duration) || 0),
+        likes: Math.max(0, (Number(v.likes) || 0) * 10 + (Number(v.views) || 0)),
+        tags: [...new Set([...feed.tags, category, ...titleWords])],
+        createdAtMs: Number.isFinite(publishedMs) ? publishedMs : Date.now() - 86_400_000,
+      }
+    })
   )
 
-  const settled = await Promise.allSettled(tasks)
+  return resolved
+    .filter(r => r.status === 'fulfilled' && r.value)
+    .map(r => r.value)
+}
+
+async function fetchRedditVideoCategory(category) {
+  const subs = REDDIT_VIDEO_SUBS[category] || 'memes+funny'
+  const data = await fetchJsonWithTimeout(`https://www.reddit.com/r/${subs}/hot.json?limit=50&raw_json=1`, 4000).catch(() => null)
+  const children = data?.data?.children || []
   const out = []
-  for (const res of settled) {
-    if (res.status !== 'fulfilled') continue
-    const { kind, feed, items } = res.value
-    if (kind === 'gif') {
-      for (let i = 0; i < items.length; i++) {
-        const mapped = mapMemeApiGifPost(items[i], category, feed, i)
-        if (mapped) out.push(mapped)
-      }
-    } else {
-      for (const entry of items) {
-        const data = entry?.data
-        const matchedFeed = feeds.find(f => f.sub.toLowerCase() === String(data?.subreddit || '').toLowerCase()) || feed
-        const mapped = mapRedditVideoPost(data, category, matchedFeed)
-        if (mapped) out.push(mapped)
-      }
-    }
+  for (const entry of children) {
+    const mapped = redditVideo(entry?.data)
+    if (!mapped || SPAM_TITLE_RE.test(mapped.title)) continue
+    const safeVideo = isSafeAllowedUrl(mapped.videoUrl, ALLOWED_VIDEO_HOSTS)
+    if (!safeVideo) continue
+    out.push({
+      ...mapped,
+      id: `vmp4_${category.slice(0, 4)}_${String(entry.data.id || '').slice(0, 16)}`,
+      category,
+      proxyVideoUrl: toVideoProxyUrl(safeVideo.toString()),
+    })
   }
   return out
 }
 
 function mergeItemsIntoCache(freshItems, categoryScope = null) {
-  const base = videoCache.items.length ? videoCache.items : enrichCurated()
   const byId = new Map()
   const seenUrls = new Set()
   const seenTitles = new Set()
 
   const addIfUnique = item => {
     if (!item || byId.has(item.id)) return
-    const urlKey = normalizeUrlKey(item.videoUrl || item.imageUrl)
+    const urlKey = normalizeUrlKey(item.videoUrl)
     if (urlKey && seenUrls.has(urlKey)) return
     const titleKey = normalizeTitleKey(item.title)
     if (titleKey && seenTitles.has(titleKey)) return
@@ -366,42 +371,51 @@ function mergeItemsIntoCache(freshItems, categoryScope = null) {
   }
 
   for (const item of freshItems) addIfUnique(item)
-  for (const item of base) addIfUnique(item)
+  for (const item of videoCache.items) addIfUnique(item)
 
-  const capped = [...byId.values()].slice(0, 1800)
-  for (const clip of enrichCurated()) {
-    if (!capped.some(item => item.id === clip.id)) capped.push(clip)
-  }
-
+  const capped = [...byId.values()].slice(0, 800)
   const now = Date.now()
   if (categoryScope) categoryMeta.set(categoryScope, { fetchedAt: now })
 
-  const hasExternal = capped.some(item => item.source.startsWith('r/'))
   videoCache = {
     items: capped,
     version: videoCache.version + 1,
     expiresAt: now + CACHE_TTL_MS,
-    hasExternal,
+    hasExternal: capped.length > 0,
   }
   rankedCache.clear()
   return capped
 }
 
-let endlessRotateIdx = 0
-async function refillEndlessPool(category) {
-  if (STRICT_CATEGORIES.has(category)) {
-    return refreshCategory(category, { force: true })
+let endlessPageOffset = 0
+let endlessEmptyStreak = 0
+let refillPromise = null
+const MAX_ENDLESS_EMPTY_STREAK = 3
+
+async function refillEndlessPool() {
+  if (endlessEmptyStreak >= MAX_ENDLESS_EMPTY_STREAK) return videoCache.items
+  if (refillPromise) return refillPromise
+  refillPromise = (async () => {
+    const beforeCount = videoCache.items.length
+    endlessPageOffset += 30
+    const sortIdx = endlessPageOffset % 60 === 0 ? 0 : 1
+    const settled = await Promise.allSettled([
+      ...PEERTUBE_FEEDS.map(feed => fetchPeerTubeFeed(feed, { sort: feed.sorts[sortIdx], start: endlessPageOffset, limitDetails: 14 })),
+    ])
+    const fresh = settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
+    if (fresh.length > 0) {
+      mergeItemsIntoCache(fresh, null)
+    }
+    const added = videoCache.items.length - beforeCount
+    if (added > 0) endlessEmptyStreak = 0
+    else endlessEmptyStreak++
+    return videoCache.items
+  })()
+  try {
+    return await refillPromise
+  } finally {
+    refillPromise = null
   }
-  const liveCats = [...STRICT_CATEGORIES]
-  const picks = [
-    liveCats[endlessRotateIdx % liveCats.length],
-    liveCats[(endlessRotateIdx + 1) % liveCats.length],
-  ]
-  endlessRotateIdx = (endlessRotateIdx + 2) % liveCats.length
-  const results = await Promise.all(picks.map(cat => fetchVideoCategory(cat)))
-  const fresh = results.flat()
-  if (fresh.length > 0) return mergeItemsIntoCache(fresh, null)
-  return videoCache.items
 }
 
 async function refreshCategory(category, { force = false } = {}) {
@@ -413,7 +427,11 @@ async function refreshCategory(category, { force = false } = {}) {
   if (categoryRefreshPromises.has(category)) return categoryRefreshPromises.get(category)
 
   const promise = (async () => {
-    const fresh = await fetchVideoCategory(category)
+    const [redditItems, ...peerBatches] = await Promise.all([
+      fetchRedditVideoCategory(category),
+      ...PEERTUBE_FEEDS.map(feed => fetchPeerTubeFeed(feed, { search: category === 'trending' ? '' : category, limitDetails: 8 }).catch(() => [])),
+    ])
+    const fresh = [...redditItems, ...peerBatches.flat()]
     if (fresh.length > 0) return mergeItemsIntoCache(fresh, category)
     categoryMeta.set(category, { fetchedAt: Date.now() })
     return videoCache.items
@@ -430,11 +448,22 @@ async function refreshCategory(category, { force = false } = {}) {
 async function refreshExternalVideos() {
   if (refreshPromise) return refreshPromise
   refreshPromise = (async () => {
-    const categories = [...STRICT_CATEGORIES]
-    const batches = await Promise.all(categories.map(cat => fetchVideoCategory(cat, true)))
-    const fresh = batches.flat()
-    if (fresh.length) mergeItemsIntoCache(fresh)
-    else videoCache.expiresAt = Date.now() + CATEGORY_REFRESH_COOLDOWN_MS
+    const settled = await Promise.allSettled([
+      ...PEERTUBE_FEEDS.map(feed => fetchPeerTubeFeed(feed, { sort: feed.sorts[0], start: 0, limitDetails: 14 })),
+      ...PEERTUBE_FEEDS.map(feed => fetchPeerTubeFeed(feed, { sort: feed.sorts[1], start: 0, limitDetails: 10 })),
+      fetchRedditVideoCategory('trending'),
+    ])
+    const fresh = settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
+    if (fresh.length > 0) {
+      endlessEmptyStreak = 0
+      mergeItemsIntoCache(fresh)
+      // Pre-warm first 12 thumbnails and first 6 compact MP4 clips immediately on boot.
+      if (process.env.VERCEL !== '1') {
+        warmTopMedia(videoCache.items.slice(0, 12), { warmVideos: 6 })
+      }
+    } else {
+      videoCache.expiresAt = Date.now() + CATEGORY_REFRESH_COOLDOWN_MS
+    }
     return videoCache.items
   })()
   try {
@@ -445,9 +474,6 @@ async function refreshExternalVideos() {
 }
 
 export function warmVideoMemeCache() {
-  if (!videoCache.items.length) {
-    videoCache = { items: enrichCurated(), version: 0, expiresAt: 0, hasExternal: false }
-  }
   refreshExternalVideos().catch(() => {})
 }
 
@@ -457,14 +483,14 @@ function countCategoryItems(items, category) {
 }
 
 async function loadVideosForRequest(category, forceRefresh = false) {
-  if (!videoCache.items.length) {
-    videoCache = { items: enrichCurated(), version: 0, expiresAt: 0, hasExternal: false }
-  }
-
   if (forceRefresh) {
     if (STRICT_CATEGORIES.has(category)) await refreshCategory(category, { force: true })
     else await refreshExternalVideos()
     return videoCache.items
+  }
+
+  if (!videoCache.items.length) {
+    await refreshExternalVideos()
   }
 
   const now = Date.now()
@@ -476,7 +502,7 @@ async function loadVideosForRequest(category, forceRefresh = false) {
       await refreshCategory(category, { force: true })
       return videoCache.items
     }
-    if (count < 12 || isStale) refreshCategory(category).catch(() => {})
+    if (count < 6 || isStale) refreshCategory(category).catch(() => {})
     return videoCache.items
   }
 
@@ -492,7 +518,7 @@ function dedupeByMediaUrl(items) {
   const seenTitles = new Set()
   const out = []
   for (const item of items) {
-    const urlKey = normalizeUrlKey(item.videoUrl || item.imageUrl)
+    const urlKey = normalizeUrlKey(item.videoUrl)
     if (urlKey && seenUrls.has(urlKey)) continue
     const titleKey = normalizeTitleKey(item.title)
     if (titleKey && seenTitles.has(titleKey)) continue
@@ -655,13 +681,13 @@ export async function listVideoMemes(req, res) {
     const effectiveSeed = cursorState.seed || baseSeed
 
     if (!q && cursorState.refill) {
-      await refillEndlessPool(category).catch(() => {})
+      await refillEndlessPool().catch(() => {})
     }
 
     const all = await loadVideosForRequest(category, forceRefresh)
     const tasteSig = tasteParam.slice(0, 600)
 
-    const cacheKey = `vid_v${videoCache.version}|${category}|${q}|${mode}|${effectiveSeed}|${regions.join(',')}|${languages.join(',')}|${includeInternational ? 1 : 0}|${intlRatio}|${topics.join(',')}|${tasteSig}`
+    const cacheKey = `vidmp4_v${videoCache.version}|${category}|${q}|${mode}|${effectiveSeed}|${regions.join(',')}|${languages.join(',')}|${includeInternational ? 1 : 0}|${intlRatio}|${topics.join(',')}|${tasteSig}`
     const cached = forceRefresh ? null : getRankedFromCache(cacheKey)
     let detectedMode = cached?.detectedMode ?? (mode === 'auto' ? 'name' : mode)
     let ranked = cached?.ranked
@@ -699,9 +725,7 @@ export async function listVideoMemes(req, res) {
         }
 
         const weights = computeRegionWeights({ regions, languages, includeInternational, intlRatio })
-        if (STRICT_CATEGORIES.has(category)) {
-          for (const key of Object.keys(buckets)) weights[key] ||= 0.25
-        }
+        for (const key of Object.keys(buckets)) weights[key] ||= 0.25
 
         const interleaved = interleaveByRegion(buckets, weights, Math.max(pool.length, 400), 2)
         const deduped = dedupeByMediaUrl(dedupeByDHash(interleaved, 6))
@@ -722,7 +746,12 @@ export async function listVideoMemes(req, res) {
     const pageItems = available.slice(start, start + limit)
     const nextOffset = start + pageItems.length
     const remaining = Math.max(0, available.length - nextOffset)
-    const nextRefill = !q && remaining === 0 && !cursorState.refill && pageItems.length === limit
+    const canRefill = !q && endlessEmptyStreak < MAX_ENDLESS_EMPTY_STREAK
+    // Proactively refill in the background before the user hits the end of the pool.
+    if (canRefill && remaining <= 24 && !cursorState.refill) {
+      refillEndlessPool().catch(() => {})
+    }
+    const nextRefill = canRefill && remaining === 0 && !cursorState.refill && pageItems.length > 0
     const hasMore = remaining > 0 || nextRefill
 
     const mixSummary = {}
@@ -737,8 +766,8 @@ export async function listVideoMemes(req, res) {
       if (categoryCounts[item.category] !== undefined) categoryCounts[item.category]++
     }
 
-    if (offset === 0 && pageItems.length > 0 && process.env.VERCEL !== '1') {
-      warmTopMedia(pageItems.slice(0, 6))
+    if (pageItems.length > 0 && process.env.VERCEL !== '1') {
+      warmTopMedia(pageItems, { warmVideos: 4 })
     }
 
     res.setHeader(
@@ -772,7 +801,6 @@ function parseByteRange(headerValue, totalLength) {
   if (!match) return { invalid: true }
   const [, rawStart, rawEnd] = match
   if (rawStart === '' && rawEnd === '') return { invalid: true }
-
   let start
   let end
   if (rawStart === '') {
@@ -784,7 +812,6 @@ function parseByteRange(headerValue, totalLength) {
     start = Number(rawStart)
     end = rawEnd === '' ? totalLength - 1 : Number(rawEnd)
   }
-
   if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalLength || end < start) {
     return { invalid: true }
   }
@@ -798,7 +825,7 @@ function sanitizeRangeHeader(headerValue) {
   return `bytes=${match[1]}-${match[2]}`
 }
 
-async function fetchAndCacheVideo(cacheKey) {
+async function fetchAndCacheAsset(cacheKey, maxBytes = CACHE_ITEM_MAX_BYTES) {
   if (inflightMedia.has(cacheKey)) return inflightMedia.get(cacheKey)
   const promise = (async () => {
     const upstream = await fetch(cacheKey, {
@@ -806,20 +833,18 @@ async function fetchAndCacheVideo(cacheKey) {
       signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
       headers: { 'User-Agent': 'UniversalStickerExtractor/3.0' },
     })
-    if (!upstream.ok || !upstream.body) {
-      return { errorStatus: 502, message: 'Upstream video unavailable.' }
-    }
+    if (!upstream.ok || !upstream.body) return null
     const rawMime = String(upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    if (!ALLOWED_VIDEO_MIMES.has(rawMime)) {
+    const contentType = resolveSafeContentType(rawMime, new URL(cacheKey), MP4_EXT_RE.test(cacheKey.split('?')[0]) || /\/DASH_\d+$/i.test(cacheKey.split('?')[0]) ? 'video' : 'image')
+    if (!contentType) {
       await upstream.body.cancel().catch(() => {})
-      return { errorStatus: 415, message: 'Unsupported video content type.' }
+      return null
     }
     const declaredLen = Number(upstream.headers.get('content-length')) || 0
-    if (declaredLen > CACHE_ITEM_MAX_BYTES) {
+    if (declaredLen > maxBytes) {
       await upstream.body.cancel().catch(() => {})
-      return { errorStatus: 0, message: 'Too large to pre-warm.' }
+      return null
     }
-
     const chunks = []
     let totalBytes = 0
     const reader = upstream.body.getReader()
@@ -828,17 +853,16 @@ async function fetchAndCacheVideo(cacheKey) {
       if (done) break
       if (value) {
         totalBytes += value.byteLength
-        if (totalBytes > CACHE_ITEM_MAX_BYTES) {
+        if (totalBytes > maxBytes) {
           await reader.cancel().catch(() => {})
-          return { errorStatus: 0, message: 'Too large to pre-warm.' }
+          return null
         }
         chunks.push(value)
       }
     }
-
     const buffer = Buffer.concat(chunks, totalBytes)
-    setMediaCache(cacheKey, buffer, rawMime)
-    return { buffer, contentType: rawMime }
+    setMediaCache(cacheKey, buffer, contentType)
+    return { buffer, contentType }
   })()
 
   inflightMedia.set(cacheKey, promise)
@@ -849,25 +873,41 @@ async function fetchAndCacheVideo(cacheKey) {
   }
 }
 
-function warmTopMedia(items) {
-  for (const item of items) {
-    const rawProxy = item?.proxyVideoUrl
-    if (!rawProxy || !rawProxy.startsWith('/api/meme-video?url=')) continue
-    let target = ''
-    try {
-      target = decodeURIComponent(rawProxy.slice('/api/meme-video?url='.length))
-    } catch {
-      continue
-    }
-    const safe = isSafeVideoUrl(target)
-    if (!safe) continue
-    const key = safe.toString()
-    if (mediaCache.has(key) || inflightMedia.has(key)) continue
-    fetchAndCacheVideo(key).catch(() => {})
+function enqueueWarmProxyUrl(rawProxy, maxBytes, queue, seen) {
+  if (!rawProxy || !rawProxy.startsWith('/api/meme-video?url=')) return
+  let target = ''
+  try {
+    target = decodeURIComponent(rawProxy.slice('/api/meme-video?url='.length))
+  } catch {
+    return
   }
+  const checked = isSafeProxyTarget(target)
+  if (!checked) return
+  const key = checked.parsed.toString()
+  if (seen.has(key) || mediaCache.has(key) || inflightMedia.has(key)) return
+  seen.add(key)
+  queue.push({ key, maxBytes })
 }
 
-function sendCachedVideo(req, res, cached) {
+function warmTopMedia(items, { warmVideos = 4 } = {}) {
+  const queue = []
+  const seen = new Set()
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    enqueueWarmProxyUrl(item?.previewProxyUrl, 512 * 1024, queue, seen)
+    if (i < warmVideos) enqueueWarmProxyUrl(item?.proxyVideoUrl, CACHE_ITEM_MAX_BYTES, queue, seen)
+  }
+  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+    while (queue.length > 0) {
+      const task = queue.shift()
+      if (!task) break
+      await fetchAndCacheAsset(task.key, task.maxBytes).catch(() => {})
+    }
+  })
+  void Promise.all(workers)
+}
+
+function sendCachedAsset(req, res, cached) {
   const total = cached.buffer.byteLength
   res.setHeader('Content-Type', cached.contentType)
   res.setHeader('Accept-Ranges', 'bytes')
@@ -897,15 +937,15 @@ function sendCachedVideo(req, res, cached) {
 
 export async function proxyMemeVideo(req, res) {
   if (!allowRead(req, res)) return
-  const safeUrl = isSafeVideoUrl(getQueryParam(req, 'url'))
-  if (!safeUrl) {
+  const checked = isSafeProxyTarget(getQueryParam(req, 'url'))
+  if (!checked) {
     res.status(400).send('Invalid or disallowed meme video URL.')
     return
   }
-  const cacheKey = safeUrl.toString()
+  const cacheKey = checked.parsed.toString()
   const cached = getMediaFromCache(cacheKey)
   if (cached) {
-    sendCachedVideo(req, res, cached)
+    sendCachedAsset(req, res, cached)
     return
   }
 
@@ -921,25 +961,25 @@ export async function proxyMemeVideo(req, res) {
     })
     if ((upstream.status !== 200 && upstream.status !== 206) || !upstream.body) {
       await upstream.body?.cancel().catch(() => {})
-      res.status(upstream.status === 416 ? 416 : 502).send('Upstream video unavailable.')
+      res.status(upstream.status === 416 ? 416 : 502).send('Upstream media unavailable.')
       return
     }
     const rawMime = String(upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-    if (!ALLOWED_VIDEO_MIMES.has(rawMime)) {
+    const contentType = resolveSafeContentType(rawMime, checked.parsed, checked.kind)
+    if (!contentType) {
       await upstream.body.cancel().catch(() => {})
-      res.status(415).send('Unsupported video content type.')
+      res.status(415).send('Unsupported media content type.')
       return
     }
     const declaredLen = Number(upstream.headers.get('content-length')) || 0
     if (declaredLen > MAX_VIDEO_BYTES) {
       await upstream.body.cancel().catch(() => {})
-      res.status(413).send('Video exceeds size limit.')
+      res.status(413).send('Media exceeds size limit.')
       return
     }
 
-    // Stream straight through so playback starts on the very first chunk.
     res.status(upstream.status)
-    res.setHeader('Content-Type', rawMime)
+    res.setHeader('Content-Type', contentType)
     res.setHeader('Accept-Ranges', 'bytes')
     res.setHeader('Cache-Control', 'public, max-age=86400, immutable')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -988,7 +1028,7 @@ export async function proxyMemeVideo(req, res) {
     res.end()
 
     if (!aborted && cacheChunks && cacheChunks.length > 0 && cacheBytes <= CACHE_ITEM_MAX_BYTES && totalBytes === cacheBytes) {
-      setMediaCache(cacheKey, Buffer.concat(cacheChunks, cacheBytes), rawMime)
+      setMediaCache(cacheKey, Buffer.concat(cacheChunks, cacheBytes), contentType)
     }
   } catch {
     if (!res.headersSent) res.status(502).send('Failed to fetch meme video.')

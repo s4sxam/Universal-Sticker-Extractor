@@ -55,8 +55,17 @@ export default function SoundFxTab({ prefs, notify, onOpenPrefs }) {
   const itemsRef = useRef([])
   const cursorRef = useRef(null)
   const seedRef = useRef(Date.now().toString())
+  const prefetchedRef = useRef(new Set())
+  const sentinelRef = useRef(null)
   itemsRef.current = items
   cursorRef.current = nextCursor
+
+  const prefetchAudio = useCallback(item => {
+    const src = safeProxyUrl(item?.proxyUrl)
+    if (!src || prefetchedRef.current.has(src)) return
+    prefetchedRef.current.add(src)
+    fetch(src).catch(() => { prefetchedRef.current.delete(src) })
+  }, [])
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query.trim()), query.trim() ? 220 : 0)
@@ -105,6 +114,9 @@ export default function SoundFxTab({ prefs, notify, onOpenPrefs }) {
       const seen = new Set(existing.map(item => item.id))
       const fresh = data.items.filter(item => !seen.has(item.id))
       setItems([...existing, ...fresh])
+      if (!navigator?.connection?.saveData) {
+        fresh.slice(0, 6).forEach(prefetchAudio)
+      }
       setNextCursor(fresh.length && data.hasMore ? data.nextCursor : null)
       setHasMore(Boolean(fresh.length && data.hasMore && data.nextCursor))
       if (data.categoryCounts && Object.keys(data.categoryCounts).length) {
@@ -123,7 +135,7 @@ export default function SoundFxTab({ prefs, notify, onOpenPrefs }) {
     } finally {
       if (inflightRef.current === controller) inflightRef.current = null
     }
-  }, [category, debouncedQuery, prefs, notify])
+  }, [category, debouncedQuery, prefs, notify, prefetchAudio])
 
   useEffect(() => {
     setItems([])
@@ -144,6 +156,16 @@ export default function SoundFxTab({ prefs, notify, onOpenPrefs }) {
       audio.load()
     }
   }, [])
+
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || !hasMore || status !== 'ready') return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) loadFeed('more')
+    }, { rootMargin: '600px 0px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasMore, status, loadFeed])
 
   function stopPlayback() {
     const audio = audioRef.current
@@ -286,7 +308,8 @@ export default function SoundFxTab({ prefs, notify, onOpenPrefs }) {
               const isPlaying = playingId === item.id
               const isBuffering = audioLoadingId === item.id
               return (
-                <li key={item.id} className={'sfx-card' + (isPlaying ? ' is-playing' : '')}>
+                <li key={item.id} className={'sfx-card' + (isPlaying ? ' is-playing' : '')}
+                  onMouseEnter={() => prefetchAudio(item)} onFocus={() => prefetchAudio(item)}>
                   <button
                     type="button"
                     className="sfx-play-btn"
@@ -331,7 +354,7 @@ export default function SoundFxTab({ prefs, notify, onOpenPrefs }) {
             })}
           </ul>
 
-          <div className="feed-sentinel">
+          <div className="feed-sentinel" ref={sentinelRef}>
             {status === 'retry' ? (
               <button type="button" className="secondary" onClick={() => loadFeed('more')}>
                 <RefreshCw size={15} /> Retry

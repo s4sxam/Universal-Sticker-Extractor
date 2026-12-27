@@ -5,13 +5,14 @@ import { dedupeByDHash } from '../src/services/dhash.js'
 import { scoreMemeCandidate, mmrRerank } from '../src/services/tasteProfile.js'
 
 const MAX_AUDIO_BYTES = (process.env.VERCEL === '1' ? 4 : 6) * 1024 * 1024
+const MAX_FX_ITEM_BYTES = 1.5 * 1024 * 1024
 const CACHE_TTL_MS = 20 * 60 * 1000
 const CATEGORY_REFRESH_COOLDOWN_MS = 30 * 1000
 const OPENVERSE_COOLDOWN_MS = 60 * 1000
 const RANKED_CACHE_TTL_MS = 60 * 1000
 const RANKED_CACHE_MAX = 80
-const AUDIO_CACHE_MAX_ENTRIES = process.env.VERCEL === '1' ? 24 : 160
-const AUDIO_CACHE_MAX_BYTES = (process.env.VERCEL === '1' ? 8 : 32) * 1024 * 1024
+const AUDIO_CACHE_MAX_ENTRIES = process.env.VERCEL === '1' ? 24 : 260
+const AUDIO_CACHE_MAX_BYTES = (process.env.VERCEL === '1' ? 8 : 48) * 1024 * 1024
 const AUDIO_CACHE_TTL_MS = 30 * 60 * 1000
 const UPSTREAM_TIMEOUT_MS = 6000
 const MAX_FX_DURATION_SEC = 45
@@ -229,6 +230,8 @@ const categoryRefreshPromises = new Map()
 let refreshPromise = null
 let lastOpenverseAt = 0
 const rankedCache = new Map()
+const resolvedArchiveUrls = new Map()
+const RESOLVED_URL_TTL_MS = 6 * 60 * 60 * 1000
 const audioCache = new Map()
 const inflightAudio = new Map()
 let audioCacheBytes = 0
@@ -277,7 +280,7 @@ function getAudioFromCache(key) {
 }
 
 function setAudioCache(key, buffer, contentType) {
-  if (buffer.byteLength > 2 * 1024 * 1024) return
+  if (buffer.byteLength > MAX_FX_ITEM_BYTES) return
   if (audioCache.has(key)) {
     audioCacheBytes -= audioCache.get(key).buffer.byteLength
     audioCache.delete(key)
@@ -300,7 +303,7 @@ async function fetchArchiveCollection(collection) {
   for (const file of files) {
     if (!file?.name || !AUDIO_EXT_RE.test(file.name)) continue
     const size = Number(file.size) || 0
-    if (size < 1000 || size > MAX_AUDIO_BYTES) continue
+    if (size < 1000 || size > MAX_FX_ITEM_BYTES) continue
     const duration = parseArchiveDuration(file.length)
     if (duration > 0 && (duration < 0.2 || duration > MAX_FX_DURATION_SEC)) continue
     const isMp3 = /\.mp3$/i.test(file.name)
@@ -357,7 +360,7 @@ async function fetchWikimediaCategory(entry) {
   const titles = (membersData?.query?.categorymembers || [])
     .map(m => m?.title)
     .filter(t => typeof t === 'string' && /\.(mp3|ogg|oga|wav)$/i.test(t))
-    .slice(0, 20)
+    .slice(0, 30)
   if (!titles.length) return []
 
   const infoData = await fetchJsonWithTimeout(
@@ -372,7 +375,7 @@ async function fetchWikimediaCategory(entry) {
     const info = page?.imageinfo?.[0]
     if (!info?.url) continue
     const size = Number(info.size) || 0
-    if (size < 1000 || size > MAX_AUDIO_BYTES) continue
+    if (size < 1000 || size > MAX_FX_ITEM_BYTES) continue
     const duration = Number(info.duration) || 0
     if (duration > 0 && (duration < 0.2 || duration > MAX_FX_DURATION_SEC)) continue
     const cleanUrl = String(info.url).split('?')[0]
@@ -538,8 +541,12 @@ async function refreshExternalSoundFx() {
     for (const res of settled) {
       if (res.status === 'fulfilled') fresh.push(...res.value)
     }
-    if (fresh.length > 0) mergeItemsIntoCache(fresh)
-    else soundCache.expiresAt = Date.now() + CATEGORY_REFRESH_COOLDOWN_MS
+    if (fresh.length > 0) {
+      mergeItemsIntoCache(fresh)
+      if (process.env.VERCEL !== '1') {
+        warmTopAudio(soundCache.items.slice(0, 24))
+      }
+    } else soundCache.expiresAt = Date.now() + CATEGORY_REFRESH_COOLDOWN_MS
     return soundCache.items
   })()
   try {
@@ -824,7 +831,7 @@ export async function listSoundFx(req, res) {
     const pageItems = available.slice(start, start + limit)
     const nextOffset = start + pageItems.length
     const remaining = Math.max(0, available.length - nextOffset)
-    const nextRefill = !q && remaining === 0 && !cursorState.refill && pageItems.length === limit
+    const nextRefill = !q && remaining === 0 && !cursorState.refill && pageItems.length > 0
     const hasMore = remaining > 0 || nextRefill
 
     const mixSummary = {}
@@ -837,6 +844,11 @@ export async function listSoundFx(req, res) {
     for (const cat of STRICT_CATEGORIES) categoryCounts[cat] = 0
     for (const item of all) {
       if (categoryCounts[item.category] !== undefined) categoryCounts[item.category]++
+    }
+
+    if (pageItems.length > 0 && process.env.VERCEL !== '1') {
+      const lookahead = available.slice(nextOffset, nextOffset + 8)
+      warmTopAudio([...pageItems, ...lookahead])
     }
 
     res.setHeader(
@@ -864,11 +876,63 @@ export async function listSoundFx(req, res) {
   }
 }
 
+function getResolvedArchiveUrl(url) {
+  const entry = resolvedArchiveUrls.get(url)
+  if (!entry) return null
+  if (Date.now() > entry.expiresAt) {
+    resolvedArchiveUrls.delete(url)
+    return null
+  }
+  return entry.target
+}
+
+function setResolvedArchiveUrl(url, target) {
+  if (resolvedArchiveUrls.size > 600) {
+    const oldest = resolvedArchiveUrls.keys().next().value
+    resolvedArchiveUrls.delete(oldest)
+  }
+  resolvedArchiveUrls.set(url, { target, expiresAt: Date.now() + RESOLVED_URL_TTL_MS })
+}
+
+function parseByteRange(headerValue, totalLength) {
+  if (typeof headerValue !== 'string') return null
+  const match = /^bytes=(\d*)-(\d*)$/.exec(headerValue.trim())
+  if (!match) return { invalid: true }
+  const [, rawStart, rawEnd] = match
+  if (rawStart === '' && rawEnd === '') return { invalid: true }
+  let start
+  let end
+  if (rawStart === '') {
+    const suffix = Number(rawEnd)
+    if (!Number.isFinite(suffix) || suffix <= 0) return { invalid: true }
+    start = Math.max(0, totalLength - suffix)
+    end = totalLength - 1
+  } else {
+    start = Number(rawStart)
+    end = rawEnd === '' ? totalLength - 1 : Number(rawEnd)
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= totalLength || end < start) {
+    return { invalid: true }
+  }
+  return { start, end: Math.min(end, totalLength - 1) }
+}
+
 async function fetchAudioUpstream(url) {
+  const direct = getResolvedArchiveUrl(url)
+  if (direct) {
+    const fast = await fetch(direct, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(8_000),
+      headers: { 'User-Agent': 'UniversalStickerExtractor/3.0 (https://github.com/s4sxam/universal-sticker-extractor)' },
+    }).catch(() => null)
+    if (fast && fast.ok && fast.body) return { upstream: fast }
+    resolvedArchiveUrls.delete(url)
+  }
+
   let upstream = await fetch(url, {
     redirect: 'manual',
     signal: AbortSignal.timeout(8_000),
-    headers: { 'User-Agent': 'UniversalStickerExtractor/3.0' },
+    headers: { 'User-Agent': 'UniversalStickerExtractor/3.0 (https://github.com/s4sxam/universal-sticker-extractor)' },
   })
   // Internet Archive /download/<id>/<file> performs a single 302 to *.archive.org.
   if (upstream.status >= 300 && upstream.status < 400) {
@@ -878,10 +942,12 @@ async function fetchAudioUpstream(url) {
     if (!isArchiveSource || !location) return { errorStatus: 502, message: 'Unexpected upstream redirect.' }
     const nextSafe = isSafeArchiveRedirectUrl(new URL(location, url).toString())
     if (!nextSafe) return { errorStatus: 400, message: 'Disallowed upstream redirect target.' }
-    upstream = await fetch(nextSafe.toString(), {
+    const target = nextSafe.toString()
+    setResolvedArchiveUrl(url, target)
+    upstream = await fetch(target, {
       redirect: 'error',
       signal: AbortSignal.timeout(8_000),
-      headers: { 'User-Agent': 'UniversalStickerExtractor/3.0' },
+      headers: { 'User-Agent': 'UniversalStickerExtractor/3.0 (https://github.com/s4sxam/universal-sticker-extractor)' },
     })
   }
   return { upstream }
@@ -936,6 +1002,64 @@ async function fetchAndCacheAudio(cacheKey) {
   }
 }
 
+function warmTopAudio(items) {
+  const queue = []
+  const seen = new Set()
+  for (const item of items) {
+    const rawProxy = item?.proxyUrl
+    if (!rawProxy || !rawProxy.startsWith('/api/sound-fx-audio?url=')) continue
+    let target = ''
+    try {
+      target = decodeURIComponent(rawProxy.slice('/api/sound-fx-audio?url='.length))
+    } catch {
+      continue
+    }
+    const safe = isSafeSoundFxUrl(target)
+    if (!safe) continue
+    const key = safe.toString()
+    if (seen.has(key) || audioCache.has(key) || inflightAudio.has(key)) continue
+    seen.add(key)
+    queue.push(key)
+  }
+  // Gentle concurrency (4 at a time) so upstream servers stay fast and unthrottled.
+  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+    while (queue.length > 0) {
+      const key = queue.shift()
+      if (!key) break
+      await fetchAndCacheAudio(key).catch(() => {})
+    }
+  })
+  void Promise.all(workers)
+}
+
+function sendCachedAudio(req, res, cached) {
+  const total = cached.buffer.byteLength
+  res.setHeader('Content-Type', cached.contentType)
+  res.setHeader('Accept-Ranges', 'bytes')
+  res.setHeader('Cache-Control', 'public, max-age=86400, immutable')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+
+  const rangeHeader = req.headers?.range
+  if (rangeHeader) {
+    const range = parseByteRange(rangeHeader, total)
+    if (!range || range.invalid) {
+      res.setHeader('Content-Range', `bytes */${total}`)
+      res.status(416).end()
+      return
+    }
+    const slice = cached.buffer.subarray(range.start, range.end + 1)
+    res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${total}`)
+    res.setHeader('Content-Length', String(slice.byteLength))
+    res.status(206)
+    res.send(req.method === 'HEAD' ? undefined : slice)
+    return
+  }
+
+  res.setHeader('Content-Length', String(total))
+  res.send(req.method === 'HEAD' ? undefined : cached.buffer)
+}
+
 export async function proxySoundFxAudio(req, res) {
   if (!allowRead(req, res)) return
   const safeUrl = isSafeSoundFxUrl(getQueryParam(req, 'url'))
@@ -946,11 +1070,7 @@ export async function proxySoundFxAudio(req, res) {
   const cacheKey = safeUrl.toString()
   const cached = getAudioFromCache(cacheKey)
   if (cached) {
-    res.setHeader('Content-Type', cached.contentType)
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
-    res.send(cached.buffer)
+    sendCachedAudio(req, res, cached)
     return
   }
   try {
@@ -959,11 +1079,7 @@ export async function proxySoundFxAudio(req, res) {
       res.status(result.errorStatus).send(result.message)
       return
     }
-    res.setHeader('Content-Type', result.contentType)
-    res.setHeader('Cache-Control', 'public, max-age=86400, immutable')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
-    res.send(result.buffer)
+    sendCachedAudio(req, res, result)
   } catch {
     res.status(502).send('Failed to fetch sound FX audio.')
   }

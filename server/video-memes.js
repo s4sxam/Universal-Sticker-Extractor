@@ -1,30 +1,5 @@
-// Small, silent originals keep the Videos section playable during upstream outages.
-const clips = [
-  ['deploy', 'One tiny fix before the weekend', ['coding', 'work', 'reaction']],
-  ['exam', 'Me opening the exam paper', ['exam', 'college', 'panic']],
-  ['battery', 'My social battery at a party', ['friends', 'reaction']],
-  ['payday', 'My salary after paying rent', ['finance', 'salary']],
-  ['wifi', 'Wi-Fi when it’s my turn to present', ['coding', 'exam', 'work']],
-  ['squad', 'The group chat at 3 AM', ['friends', 'gaming']],
-]
-
-export const videoMemes = clips.map(([key, title, tags]) => ({
-  id: 'clip_' + key,
-  category: 'videos',
-  source: 'Sticker Studio',
-  mediaType: 'video',
-  region: 'global',
-  language: 'en',
-  title,
-  tags: [...tags, 'video'],
-  width: 720,
-  height: 720,
-  aspectRatio: 1,
-  imageUrl: '/memes/' + key + '.webp',
-  proxyUrl: '/memes/' + key + '.webp',
-  videoUrl: '/memes/' + key + '.mp4',
-  duration: 5,
-}))
+// Local prototype clips removed; live MP4 video memes are served from /api/video-memes.
+export const videoMemes = []
 
 export function redditVideo(post) {
   if (!post || post.over_18 || post.spoiler || post.stickied || post.removed_by_category) return null
