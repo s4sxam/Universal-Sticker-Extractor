@@ -1,0 +1,112 @@
+import Dexie from 'dexie'
+
+let dbInstance
+
+function getDb() {
+  if (!dbInstance) {
+    dbInstance = new Dexie('sticker-meme-v3')
+    dbInstance.version(1).stores({
+      memeCollections: 'id,name,updatedAt',
+      savedMemes: 'id,collectionId,region,language,dHash,savedAt',
+      tasteWeights: 'key,updatedAt',
+    })
+  }
+  return dbInstance
+}
+
+const DEFAULT_COLLECTION_ID = 'col_favorites'
+
+export async function ensureDefaultCollection() {
+  const db = getDb()
+  const existing = await db.memeCollections.get(DEFAULT_COLLECTION_ID)
+  if (!existing) {
+    const now = Date.now()
+    await db.memeCollections.put({
+      id: DEFAULT_COLLECTION_ID,
+      name: 'Saved Favorites',
+      icon: 'star',
+      createdAt: now,
+      updatedAt: now,
+    })
+  }
+}
+
+export async function listCollections() {
+  await ensureDefaultCollection()
+  const db = getDb()
+  const cols = await db.memeCollections.orderBy('updatedAt').reverse().toArray()
+  const counts = {}
+  const allSaved = await db.savedMemes.toArray()
+  for (const item of allSaved) {
+    counts[item.collectionId] = (counts[item.collectionId] || 0) + 1
+  }
+  return cols.map(c => ({ ...c, count: counts[c.id] || 0 }))
+}
+
+export async function createCollection(name) {
+  const clean = String(name || '').trim().slice(0, 48)
+  if (!clean) throw new Error('Enter a collection name.')
+  const db = getDb()
+  const now = Date.now()
+  const id = 'col_' + crypto.randomUUID().slice(0, 12)
+  const record = { id, name: clean, icon: 'folder', createdAt: now, updatedAt: now }
+  await db.memeCollections.put(record)
+  return { ...record, count: 0 }
+}
+
+export async function saveMemeToCollection(collectionId, meme, previewBlob = null) {
+  await ensureDefaultCollection()
+  const db = getDb()
+  const now = Date.now()
+  const targetCol = collectionId || DEFAULT_COLLECTION_ID
+  const record = {
+    id: `${targetCol}::${meme.id}`,
+    memeId: meme.id,
+    collectionId: targetCol,
+    title: String(meme.title || 'Saved meme').slice(0, 100),
+    sourceUrl: meme.imageUrl || meme.proxyUrl || '',
+    previewBlob: previewBlob || null,
+    region: meme.region || 'global',
+    language: meme.language || 'en',
+    dHash: meme.dHash || '',
+    tags: Array.isArray(meme.tags) ? meme.tags.slice(0, 10) : [],
+    savedAt: now,
+  }
+  await db.savedMemes.put(record)
+  await db.memeCollections.update(targetCol, { updatedAt: now })
+  return record
+}
+
+export async function listSavedMemes(collectionId) {
+  const db = getDb()
+  if (collectionId) {
+    return db.savedMemes.where('collectionId').equals(collectionId).reverse().sortBy('savedAt')
+  }
+  return db.savedMemes.orderBy('savedAt').reverse().toArray()
+}
+
+export async function removeSavedMeme(id) {
+  const db = getDb()
+  return db.savedMemes.delete(id)
+}
+
+export async function renameCollection(id, name) {
+  const clean = String(name || '').trim().slice(0, 48)
+  if (!clean) throw new Error('Enter a collection name.')
+  const db = getDb()
+  const now = Date.now()
+  await db.memeCollections.update(id, { name: clean, updatedAt: now })
+  return db.memeCollections.get(id)
+}
+
+export async function deleteCollection(id) {
+  if (!id || id === DEFAULT_COLLECTION_ID) {
+    throw new Error('The default Saved Favorites board cannot be deleted.')
+  }
+  const db = getDb()
+  await db.transaction('rw', db.memeCollections, db.savedMemes, async () => {
+    await db.savedMemes.where('collectionId').equals(id).delete()
+    await db.memeCollections.delete(id)
+  })
+}
+

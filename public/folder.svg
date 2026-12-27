@@ -1,0 +1,19 @@
+<svg viewBox="0 0 136 106" xmlns="http://www.w3.org/2000/svg">
+ <g stroke="#171217" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M25 26q0-7 7-7h20q3 0 6 3l6 7h42q7 0 7 7v47q0 7-7 7H32q-7 0-7-7Z" fill="#ffae28" transform="rotate(-6 69 55)"/>
+  <g transform="rotate(10 73 47)">
+   <rect x="47" y="9" width="52" height="66" rx="6" fill="#fffdf0"/>
+   <path d="M73 10v36" stroke-dasharray="3 6" stroke-width="6" stroke-linecap="butt"/>
+   <rect x="68" y="28" width="10" height="13" rx="2.8" fill="#ffcc37" stroke-width="2.4"/>
+  </g>
+  <path d="M21 49q-2-7 5-7h27q5 0 8 3l5 5h46q7 0 6 8l-5 30q-1 6-7 6H35q-7 0-8-6Z" fill="#ffcf41"/>
+  <path d="M31 85q0 4 5 4h68q4 0 5-5l5-26-1 28q0 6-7 6H36q-7 0-7-7Z" fill="#ffac25" stroke="none"/>
+  <path d="M31 51h21" stroke="#ffe886" stroke-width="4"/>
+  <path d="M59 66v5m21-5v5m-17 5q7 8 13 0" stroke-width="3.7" fill="none"/>
+ </g>
+ <g fill="#ffd34b">
+  <path d="M12 14q1 10 10 11-9 2-10 12Q10 27 1 25q9-1 11-11Z"/>
+  <path d="M120 7q1 11 10 12-9 1-10 12-2-11-11-12 9-1 11-12Z"/>
+  <path d="M127 68q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8Z"/>
+ </g>
+</svg>

@@ -1,0 +1,13 @@
+.pack-targets { list-style: none; padding: 0; }
+.pack-targets li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+.pack-targets li p, .pack-targets li > span { font-size: .83rem; }
+.pack-targets li > span { max-width: 104px; color: var(--muted); }
+.pack-targets li p:last-child { color: var(--accent); font-weight: 620; }
+.pack-targets button { padding: 9px 12px; }

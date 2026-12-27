@@ -1,0 +1,351 @@
+/*
+ * Mobile-only enhancements (320px-767px & coarse-pointer touch devices).
+ * Desktop/PC (> 767px, fine pointer) is intentionally untouched.
+ */
+
+/* Hide mobile-only Studio inspector sheet toggle on desktop */
+@media (min-width: 761px) {
+  .st-sheet-toggle {
+    display: none !important;
+  }
+}
+
+/* === Base Mobile Smoothness & iOS Auto-Zoom Guard (<= 767px) === */
+@media (max-width: 767px) {
+  html,
+  body {
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+  }
+
+  /* Momentum scrolling on drawers, dialogs, inspector, tool rails, and horizontal bars */
+  .tool-panel,
+  .ott-dialog,
+  .st-fields,
+  .st-rail,
+  .vaul-body,
+  .cmdk-list,
+  .shared-controls > .shared-tabs,
+  .subfilter-bar > .shared-tabs,
+  .trend-pulse-strip {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent iOS Safari auto-zoom on form field focus */
+  input[type="text"],
+  input[type="search"],
+  input[type="url"],
+  input[type="number"],
+  input[type="email"],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Coordinate fixed bottom bars safely with safe-area-inset-bottom */
+  .cookie-banner {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .pack-actions {
+    bottom: 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .toast {
+    bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.pack-actions) .toast {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.cookie-banner) .toast {
+    bottom: calc(126px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.pack-actions):has(.cookie-banner) .cookie-banner {
+    bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+
+  .url-paste-toast {
+    left: 12px;
+    right: 12px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+
+  body:has(.pack-actions) .url-paste-toast {
+    bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.cookie-banner) .url-paste-toast {
+    bottom: calc(146px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.pack-actions):has(.cookie-banner) .url-paste-toast {
+    bottom: calc(210px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.cookie-banner) [data-sonner-toaster] {
+    bottom: calc(122px + env(safe-area-inset-bottom)) !important;
+  }
+
+  body:has(.pack-actions):has(.cookie-banner) [data-sonner-toaster] {
+    bottom: calc(196px + env(safe-area-inset-bottom)) !important;
+  }
+
+  body:has(.pack-actions) .back-to-top-btn {
+    bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.cookie-banner) .back-to-top-btn {
+    bottom: calc(128px + env(safe-area-inset-bottom));
+  }
+
+  body:has(.pack-actions):has(.cookie-banner) .back-to-top-btn {
+    bottom: calc(198px + env(safe-area-inset-bottom));
+  }
+
+  /* Single-row horizontal swipe rails with hidden scrollbars & snap */
+  .shared-controls > .shared-tabs,
+  .subfilter-bar > .shared-tabs,
+  .trend-pulse-strip {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+    padding-bottom: 2px;
+  }
+
+  .shared-controls > .shared-tabs::-webkit-scrollbar,
+  .subfilter-bar > .shared-tabs::-webkit-scrollbar,
+  .trend-pulse-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shared-controls > .shared-tabs > button,
+  .subfilter-bar > .shared-tabs > button,
+  .trend-pulse-strip > * {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    white-space: nowrap;
+  }
+
+  /* Balanced 2-column Extractor Preview tool row (removes broken :nth-child(7) span) */
+  .tool-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tool-row > button:nth-child(7) {
+    grid-column: auto;
+  }
+}
+
+/* === Native Bottom Sheets for Dialogs (<= 640px) === */
+@media (max-width: 640px) {
+  .tool-panel,
+  .ott-dialog {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    max-height: 92dvh;
+    border-radius: 22px 22px 0 0;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .tool-panel::before,
+  .ott-dialog::before {
+    content: '';
+    display: block;
+    width: 42px;
+    height: 4px;
+    margin: 10px auto 2px;
+    border-radius: 999px;
+    background: var(--outline);
+    opacity: 0.7;
+  }
+
+  .tool-panel .panel-content {
+    padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
+    max-height: calc(92dvh - 18px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* === Crisp 2-Column Grids & Compact Meme Cards (<= 540px) === */
+@media (max-width: 540px) {
+  .meme-feed-grid,
+  .spotlight-meme-grid,
+  .shared-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .meme-v3-card {
+    content-visibility: auto;
+    contain-intrinsic-size: 260px 340px;
+  }
+
+  .meme-v3-body {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .meme-v3-title {
+    font-size: 0.82rem;
+    line-height: 1.25;
+  }
+
+  .meme-v3-actions {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding-top: 6px;
+  }
+
+  .meme-v3-actions button,
+  .meme-v3-actions button.icon-only {
+    flex: none;
+    min-width: 0;
+    width: 100%;
+    min-height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .meme-v3-actions .meme-action-label {
+    display: none;
+  }
+}
+
+/* === Mobile-Friendly Sticker Studio (<= 760px) === */
+@media (max-width: 760px) {
+  .studio-work {
+    height: calc(var(--vvh, 100dvh) - var(--header-h));
+    min-height: 0;
+  }
+
+  .st-bar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .st-rail {
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .st-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .st-rail button {
+    scroll-snap-align: start;
+  }
+
+  .st-view {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    max-width: calc(100% - 12px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .st-view::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Remove nested vertical scroll trap inside inspector */
+  .st-filter-grid {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  /* Collapsible mobile Inspector sheet states */
+  .st-grid:has(.st-inspect[data-sheet="min"]) {
+    grid-template-rows: minmax(0, 1fr) auto 48px;
+  }
+
+  .st-grid:has(.st-inspect[data-sheet="mid"]) {
+    grid-template-rows: minmax(0, 1fr) auto minmax(200px, 34%);
+  }
+
+  .st-grid:has(.st-inspect[data-sheet="full"]) {
+    grid-template-rows: minmax(140px, 32%) auto minmax(0, 1fr);
+  }
+
+  .st-inspect[data-sheet="min"] .st-fields {
+    display: none;
+  }
+
+  .st-tabs {
+    align-items: center;
+  }
+
+  .st-sheet-toggle {
+    flex: 0 0 40px !important;
+    min-width: 40px;
+    min-height: 40px;
+    border-radius: 10px;
+    color: var(--muted);
+    background: var(--raised);
+    border: 1px solid var(--outline);
+  }
+}
+
+@media (max-width: 400px) {
+  .st-view span {
+    display: none;
+  }
+}
+
+/* === Touch Feedback & Disable Sticky Hover === */
+@media (hover: none) and (pointer: coarse) {
+  .primary:not(:disabled):hover,
+  .secondary:not(:disabled):hover,
+  .drop-zone:hover,
+  .drop-zone:hover .choose,
+  .drop-zone:hover .drop-content > img,
+  .studio-work button:not(.primary):enabled:hover,
+  .meme-v3-actions button:hover:not(:disabled),
+  .back-to-top-btn:hover,
+  .holo-card:hover {
+    transform: none;
+  }
+
+  .holo-glare {
+    display: none;
+  }
+
+  button:not(:disabled):active,
+  a.primary:active,
+  a.secondary:active,
+  .drop-zone:active .choose {
+    transform: scale(0.975);
+    transition: transform 90ms ease-out;
+  }
+}
+
+/* === Reduced Motion === */
+@media (prefers-reduced-motion: reduce) {
+  .tool-panel,
+  .ott-dialog,
+  .st-grid,
+  .st-rail,
+  .st-inspect,
+  button:active,
+  .drop-zone:active .choose {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

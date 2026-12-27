@@ -1,0 +1,14 @@
+<svg viewBox="0 0 152 144" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <path id="heart" d="M76 34C54-8 2 15 12 57q6 28 58 72 6 5 12 0c37-32 56-56 59-77 6-38-45-57-65-18Z"/>
+ </defs>
+ <use href="#heart" fill="#ff5475" stroke="#fffdf9" stroke-width="18" stroke-linejoin="round"/>
+ <path d="M14 41q4 37 61 76Q133 74 138 36c9 24-16 61-61 95Q11 81 14 41Z" fill="#f72d5d"/>
+ <use href="#heart" fill="none" stroke="#21131a" stroke-width="4.6" stroke-linejoin="round"/>
+ <path d="M26 45q1-11 13-15m9-1h1" stroke="#ffabbb" stroke-linecap="round" fill="none" stroke-width="6"/>
+ <g fill="#21131a">
+  <ellipse cx="55" cy="65" rx="5.8" ry="10.8"/>
+  <ellipse cx="97" cy="65" rx="5.8" ry="10.8"/>
+ </g>
+ <path d="M67 76q9 14 18 0" stroke="#21131a" stroke-linecap="round" stroke-width="4.5" fill="none"/>
+</svg>

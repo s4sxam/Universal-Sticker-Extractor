@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" fill="none">
+  <title>Universal Sticker Extractor</title>
+  <defs>
+    <linearGradient id="gold" x1=".3" y1="0" x2=".7" y2="1">
+      <stop stop-color="#ffe36a"/>
+      <stop offset=".68" stop-color="#ffca32"/>
+      <stop offset="1" stop-color="#ff992a"/>
+    </linearGradient>
+    <path id="ring" d="M16 36c-7 2-12 5-12 9 0 8 15 13 36 13s36-5 36-13c0-4-5-7-12-9l1 7c5 3-9 6-25 6s-30-3-25-6Z"/>
+  </defs>
+  <g transform="rotate(-19 40 40)" stroke-linejoin="round">
+    <g stroke="#fff" stroke-width="9">
+      <circle cx="40" cy="39" r="27" fill="white"/>
+      <use href="#ring" fill="white"/>
+    </g>
+    <circle cx="40" cy="39" r="27" stroke="#19151f" stroke-width="3.5" fill="url(#gold)"/>
+    <path d="M24 26q4-6 12-7" stroke="#fff4b4" stroke-width="4.5" stroke-linecap="round"/>
+    <g fill="#19151f" transform="rotate(8 40 34)">
+      <ellipse cx="30" cy="33" rx="3.2" ry="5.2"/>
+      <ellipse cx="50" cy="33" rx="3.2" ry="5.2"/>
+      <path d="M35 39q5 7 10 0" stroke="#19151f" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+    </g>
+    <use href="#ring" stroke="#19151f" stroke-width="3.2" fill="#b795ff"/>
+    <path d="M14 43q-5 4 14 6" stroke="#19151f" stroke-width="3" stroke-linecap="round"/>
+  </g>
+</svg>

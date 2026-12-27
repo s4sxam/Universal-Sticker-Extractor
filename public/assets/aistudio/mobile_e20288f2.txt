@@ -1,0 +1,31 @@
+Make **Universal Sticker Extractor** super smooth and native-feeling on **mobile phones (320px–767px & touch devices)** while leaving **desktop/PC (> 767px, mouse/fine pointer) 100% unchanged**.
+
+### Strict Constraint
+- DO NOT modify any desktop/PC layout, spacing, font sizes, grid column counts, or hover behavior.
+- Every CSS change MUST live inside `@media (max-width: 767px)` (or narrower), `@media (max-width: 760px)` for Studio, or `@media (hover: none) and (pointer: coarse)`.
+- Hide any mobile-only controls on desktop with `@media (min-width: 761px) { display: none !important; }`.
+- Keep all styling in **vanilla CSS using existing `src/styles/tokens.css` variables** (no Tailwind).
+
+### Tasks
+1. **Create `src/styles/mobile.css` and import it LAST in `src/main.jsx`**:
+   - Prevent horizontal rubber-band overflow (`html, body { overflow-x: clip; overscroll-behavior-y: none; }`).
+   - Add `-webkit-overflow-scrolling: touch` momentum scrolling on drawers, dialogs, inspector, tool rails, and horizontal tab bars.
+   - Force `font-size: 16px !important` on all text/search/url/number/select/textarea inputs on mobile so iOS Safari never auto-zooms on focus.
+   - Coordinate fixed bottom bars (`.url-paste-toast`, `.toast`, `.cookie-banner`, `.pack-actions`) using `env(safe-area-inset-bottom)` and `:has(...)` so they never overlap.
+   - Make `.shared-controls > .shared-tabs`, `.subfilter-bar > .shared-tabs`, and `.trend-pulse-strip` single-row horizontal swipe rails with hidden scrollbars and `scroll-snap-type: x proximity`.
+   - Switch `.meme-feed-grid`, `.spotlight-meme-grid`, and `.shared-grid` to a crisp 2-column grid at `<= 540px`, with compact icon-only `.meme-v3-actions` (preserving `aria-label`s) and `content-visibility: auto` on `.meme-v3-card`.
+   - Fix `.tool-row` in Extractor Preview to a balanced 2-column grid on mobile (removing the broken `:nth-child(7)` orphan span).
+   - Convert `.tool-panel` and `.ott-dialog` into native bottom sheets (`border-radius: 22px 22px 0 0`, drag-pill visual handle, safe-area bottom padding, `overscroll-behavior: contain`) at `<= 640px`.
+   - Disable sticky hover transforms under `@media (hover: none) and (pointer: coarse)` and add subtle `:active { transform: scale(0.975); }` press feedback.
+   - Honor `prefers-reduced-motion: reduce`.
+
+2. **Mobile-Friendly Sticker Studio (`src/studio/Studio.jsx`, `src/studio/Inspector.jsx`, `src/studio/Board.jsx`, `src/styles/mobile.css`)**:
+   - Track `window.visualViewport.height` into `--vvh` so `.studio-work` uses `height: calc(var(--vvh, 100dvh) - var(--header-h)); min-height: 0;` and never fights the mobile soft keyboard.
+   - Add a collapsible mobile Inspector state (`data-sheet="min" | "mid" | "full"`) toggled by a small `.st-sheet-toggle` button inside `.st-tabs` (hidden on desktop `>= 761px`).
+   - Make `.st-rail` smoothly swipeable with `scroll-snap-type: x proximity`, guarantee `44×44px` buttons in `.st-bar`, remove the nested scroll trap on `.st-filter-grid`, and keep `.st-view` single-line (hiding dimensions text only at `<= 400px`).
+   - In `src/studio/Board.jsx`, detect touch (`pointer: coarse` / `maxTouchPoints > 0`) and enlarge Konva `<Transformer>` handles **only on touch** (`anchorSize={isTouch ? 22 : 10}`, `anchorCornerRadius={isTouch ? 11 : 5}`, `rotateAnchorOffset={isTouch ? 36 : 24}`, `padding={isTouch ? 4 : 0}`, snap `(isTouch ? 10 : 6) / scale`).
+   - Fix the missing `const [urlOpen, setUrlOpen] = useState(false)` in `src/studio/StudioDialogs.jsx` so Studio's Upload → Import from URL doesn't crash on mobile.
+
+3. **Verify**:
+   - Test viewports `360×740`, `390×844`, `430×932`, and `1440×900` (confirming desktop is visually identical!).
+   - Run `npm test` and `npm run build` cleanly.

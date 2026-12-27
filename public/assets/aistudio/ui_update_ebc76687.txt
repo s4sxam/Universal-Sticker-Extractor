@@ -1,0 +1,764 @@
+# Universal Sticker Extractor — Complete UI/UX Audit, Component Library, Source Code & AI Agent Prompt
+
+> **Target Stack:** React 18 · Vite 5 · React Router 6 · Zustand · Konva · Dexie · Firebase Auth/Firestore · Lucide React · **Vanilla CSS Custom Properties (`src/styles/tokens.css`) — NO Tailwind CSS**  
+> **Scope:** Full UI/UX rating, verified bug list, missing features, curated external UI/motion/texture/font catalog, drop-in source code, and copy-paste AI Agent Prompt.
+
+---
+
+## Table of Contents
+
+1. [UI/UX Audit & Scorecard](#1-uiux-audit--scorecard)
+2. [What You Already Nailed](#2-what-you-already-nailed)
+3. [Critical Bugs & Broken UX (Fix First)](#3-critical-bugs--broken-ux-fix-first)
+4. [Missing Features & Polish Gaps](#4-missing-features--polish-gaps)
+5. [Curated External Component, Motion, Texture & Font Catalog](#5-curated-external-component-motion-texture--font-catalog)
+6. [New High-Impact UI/UX Features](#6-new-high-impact-uiux-features)
+7. [Package Installation Commands](#7-package-installation-commands)
+8. [Drop-In Source Code (Vanilla React + Your CSS Tokens)](#8-drop-in-source-code-vanilla-react--your-css-tokens)
+   - [8.1 `src/components/ui/HoloStickerCard.jsx`](#81-srccomponentsuiholostickercardjsx)
+   - [8.2 `src/components/ui/ChatPlatformPreview.jsx`](#82-srccomponentsuichatplatformpreviewjsx)
+   - [8.3 `src/components/ui/CutoutCompare.jsx`](#83-srccomponentsuicutoutcomparejsx)
+   - [8.4 `src/components/ui/AppToaster.jsx` & `src/utils/celebrate.js`](#84-srccomponentsuiapptoasterjsx--srcutilscelebratejs)
+   - [8.5 `src/studio/typographyPresets.js`](#85-srcstudiotypographypresetsjs)
+   - [8.6 `src/studio/regionalFonts.js`](#86-srcstudioregionalfontsjs)
+   - [8.7 `src/styles/ui-upgrades.css`](#87-srcstylesui-upgradescss)
+9. [Master AI Agent Prompt (Copy & Paste)](#9-master-ai-agent-prompt-copy--paste)
+10. [Recommended Execution Batches & Verification Checklist](#10-recommended-execution-batches--verification-checklist)
+
+---
+
+## 1. UI/UX Audit & Scorecard
+
+### Overall Rating: **8.1 / 10**
+
+A major leap over the original v1 single-page extractor. The matte dark/light design tokens, 3-zone glassmorphic header, dual-mode meme search, GPU-composited skeleton shimmers, and Konva-based Studio put it far above typical browser utilities. Fixing a handful of real bugs, light-mode contrast slips, and half-wired loops will push it to **9.5 / 10**.
+
+| Area | Score | Summary |
+| --- | :---: | --- |
+| **Visual Design & Craft** | **8.8 / 10** | Strong surface hierarchy, calibrated tokens, tactile vinyl lift, analog grain, clean 3-zone header & mobile drawer. |
+| **Core Extractor UX** | **9.0 / 10** | Fast, private, batch/range select, bulk rename, contact sheets, duplicate check, pack checker, inspector. |
+| **Sticker Studio UX** | **8.2 / 10** | Great layers/filters/cutout/direct canvas text editing, but has a crash bug in the Upload dialog and tight mobile ergonomics. |
+| **Meme Discovery & Social** | **7.7 / 10** | Solid dual search, OTT onboarding, skeletons, and infinite scroll—missing a Saved Collections viewer, Retry button, and like hydration. |
+| **Accessibility & Light Mode** | **7.5 / 10** | Good keyboard/ARIA support and `prefers-reduced-motion` overrides, but `--gold` text fails contrast on light backgrounds and stacked fixed bars collide. |
+| **Localization & Trust Copy** | **6.5 / 10** | Hindi UI pack (`hi.json`) is outdated for v2/v3 screens, and `PrivacyPage` contradicts the live Firebase/API features. |
+
+---
+
+## 2. What You Already Nailed
+
+- **Cohesive tactile design system** (`tokens.css`, `v3.css`, `layout.css`): GPU-only skeleton shimmer (`translateX`), blur-up image decoding, die-cut vinyl card shadows, and intentional dark/light palettes.
+- **Smart non-blocking onboarding**: Putting the OTT Region/Language picker inside `/shared?tab=memes` instead of blocking the Home ZIP extractor protects first-time users' core task.
+- **Thoughtful Studio architecture**: Direct double-click editing on canvas, `QuickMemeEditor`, drag-and-drop ZIPs/multiple images, hover/idle bundle preloading, and portable `.zip` backups.
+- **Accessibility foundations**: `skip-link`, `dir="auto"`, `tabular-nums`, native `<dialog>` focus trapping, `aria-live` status updates, and global `prefers-reduced-motion` safety.
+
+---
+
+## 3. Critical Bugs & Broken UX (Fix First)
+
+1. **Crash in Studio Upload Dialog (`src/studio/StudioDialogs.jsx`)**
+   - Renders `<button onClick={() => setUrlOpen(true)}>` and `{urlOpen && <MemeUrlFetcher ... />}` **without declaring `const [urlOpen, setUrlOpen] = useState(false)`**. Clicking **Import from URL** inside Studio throws `ReferenceError: urlOpen is not defined` and trips `ErrorBoundary`.
+   - Even after adding state, it double-stacks two native `<dialog>` modals (`MemeUrlFetcher` inside `StudioDialogs`). Swap dialog views cleanly or lift `urlOpen` into `src/studio/Studio.jsx`.
+2. **Broken "Retry" Promise on Infinite Scroll (`src/routes/SharedPage.jsx`)**
+   - When `loadMoreMemes()` fails, the toast says *"Could not load more memes. Tap retry below."*—yet `.feed-sentinel` only renders plain text (`Scroll for more memes`) with **no Retry button**.
+3. **Saved Collections Are a Dead End (`src/components/memes/CollectionPicker.jsx` & `src/db/collections`)**
+   - Users can bookmark memes and create named boards (e.g., *"IPL Night"*), **but there is no route, tab, or page to view, rename, export, or delete saved collections**.
+4. **Community Like States Reset on Reload (`src/routes/SharedPage.jsx`, `src/routes/CreatorPage.jsx`)**
+   - `likedIds` initializes as an empty `new Set()` and is **never fetched from Firestore** for signed-in users in the gallery/creator grids (only `SharedStickerDetail` fetches `fetchStickerLikeState`).
+5. **Hardcoded Wrong Format Label (`src/routes/SharedPage.jsx`)**
+   - On `/share/:shareId`, `downloadAs('original')` is always labeled **`Download WebP`** even when `sticker.mimeType` is `image/png`.
+6. **Outdated Privacy Page (`src/routes/InfoPage.jsx`)**
+   - `PrivacyPage` still claims *"The site has no analytics or account system"*, even though the live app includes **Google Sign-In, Cloud Firestore profiles/likes/follows, `sticker_consent` cookies, and server-side `/api/fetch-meme`**.
+7. **Deployment Routing Gap (`vercel.json`)**
+   - `vercel.json` only rewrites `/share/:shareId` and `/creator/:creatorId`—it has **no `/api/*` routing/serverless functions** for `/api/memes`, `/api/meme-image`, or `/api/fetch-meme`.
+
+---
+
+## 4. Missing Features & Polish Gaps
+
+### A. Half-Built / Styled But Not Wired
+- **Studio Typography Presets**: `.typo-preset-grid` CSS exists in `src/styles/v3.css`, but presets aren't rendered in `src/studio/Inspector.jsx`.
+- **Live Trend Pulse deltas**: `.trend-pulse-chip em` CSS exists in `src/styles/v3.css` for growth tags (e.g., `+340%`), while `SharedPage.jsx` only renders 5 static category/search pills.
+- **Perceptual Near-Duplicate Cleanup**: `computeImageDHash` is already used in `MemeUrlFetcher`, but `src/components/dialogs/DuplicateDialog.jsx` still checks only exact file hashes.
+- **Regional Meme Fonts**: `src/styles/studio-fonts.css` only loads Latin subsets plus `Hind`, `Mukta`, and `Baloo 2`. Indic/CJK/Arabic fonts aren't wired yet.
+- **Incomplete Hindi (`src/i18n/hi.json`) Localization**: Most v2/v3 UI (Community, Popular Memes, Top Creators, Dual Search, OTT Onboarding, URL Fetcher, Command Palette, Auth menus, Cookie Banner, Footer) lacks Hindi strings.
+
+### B. UI, Accessibility & Mobile Polish
+- **Light-Mode Contrast Failures**: Bright yellow `--gold` (`#ffcf48`) is used as foreground text on white cards in light mode (`.trend-pulse-label` in `v3.css`, `.creator-rank` in `shared.css`). Switch to `var(--accent)` (`#895400` in light mode).
+- **Studio Canvas Checkerboard**: `.studio-surface` (`src/styles/studio.css`) hardcodes a bright `#bbbcc4 / #cfd0d7` checkerboard even in dark mode instead of `var(--tex-checker-a) / var(--tex-checker-b)`.
+- **Overlapping Fixed Chrome on Mobile**: `.cookie-banner` (`bottom: 16px`), `.url-paste-toast` (`bottom: 84px`), `.toast`, and mobile `.pack-actions` aren't coordinated and can collide on narrow screens.
+- **Uneven Mobile Extractor Toolbar (`src/styles/preview.css`)**: `.tool-row .secondary:nth-child(7) { grid-column: 1 / -1; }` expects 7 buttons, while there are now **8 buttons**, leaving button #8 orphaned.
+- **Mobile Studio Viewport (`src/styles/studio.css`)**: `min-height: 680px` with a 3-row split causes nested scrolling and collides with soft keyboards on compact phones.
+- **Session-Only Dismissals**: Studio `hints` strip resets to step 0 on every visit instead of persisting dismissal in `localStorage`.
+- **Platform Shortcut Label**: `SiteHeader.jsx` hardcodes `⌘K` instead of showing `Ctrl K` on Windows/Linux.
+- **Ambient Grain Stacking (`src/styles/global.css`)**: `body::after` uses `z-index: 0`, which can inconsistently tint non-positioned backgrounds vs. positioned cards.
+- **Mobile `.shared-tabs`**: 5 tabs wrap into 2–3 dense rows on narrow screens instead of horizontally scrolling cleanly.
+- **Owner Metadata Editing**: `SharedStickerDetail` only allows toggling Public/Unlisted or Delete—not editing title, caption, or tags after publish.
+- **Endless Feed Navigation**: Missing feed snapshot/`scrollY` restoration on Back navigation, DOM virtualization past 100 items, and a floating **Back to Top** button.
+
+### C. Missing Roadmap Features & Repo Hygiene
+- **Saved Collections / Mood Boards UI** (`/shared?tab=saved`).
+- **Reverse Meme Finder** (drop blurry forwarded meme → locate clean blank HD template).
+- **Video/Clip Frame-Grabber → Sticker** (scrub MP4/WebM/GIF frames directly to PNG cutout).
+- **Live Chat Bubble Previewer** (WhatsApp Dark/Light, Telegram, Discord, IG Story safe-zone).
+- **WhatsApp / Telegram Pack Builder** directly from Memes/Community.
+- **Sticker Border & Foil Presets** (*Thick White Vinyl*, *Comic Black Ink*, *Gold Foil*, *Holographic*, *Torn Paper*).
+- **One-Tap Caption Generator** (tone pills populating `QuickMemeEditor`).
+- **Remix Lineage (`parentStickerId`)** + **Report / Flag button**.
+- **Animated Studio Share**: Top-bar `Share` button only flattens to a static PNG even when layers have motion effects.
+- **PWA `shortcuts`** in `public/manifest.webmanifest`.
+- **Public Roadmap Leak**: Move `public/assets/aistudio/ai_studio_code_be79ba9b.txt` to `docs/ROADMAP-v3.md` so internal specs aren't publicly served at runtime.
+- **Dead File**: Remove unused `src/routes/StudioPage.jsx` (superseded by `src/routes/CreativePage.jsx`).
+- **CSP Enforcement**: Graduate `Content-Security-Policy-Report-Only` in `vercel.json` once violations are cleared.
+
+---
+
+## 5. Curated External Component, Motion, Texture & Font Catalog
+
+| Category | Component / Library & Source | Where to Use in Your App | Why It Fits |
+| --- | --- | --- | --- |
+| **Motion Engine** | **`Motion` (`motion/react`)** — [motion.dev](https://motion.dev) *(formerly Framer Motion)* | Shared-element gliding pills (`layoutId`) on `/shared` tabs & `DualSearchBar`, `AnimatePresence` modal/panel swaps, spring physics on `MemeCard` | 120fps hybrid WAAPI engine, React 18 compatible, zero re-renders with `useMotionValue`. |
+| **Interactive Cards** | **`Holo Card` / `Profile Card` & `Spotlight Card`** — [React Bits](https://reactbits.dev) / [21st.dev](https://21st.dev) / [Aceternity UI `Glare Card`](https://ui.aceternity.com/components/glare-card) | **Top Creators `#1–#3` leaderboard cards**, **Featured Community Drops**, and **rare foil sticker previews** | Collectible die-cut vinyl/holographic sheen reacting to pointer tilt on desktop (flat fallback on touch/reduced motion). |
+| **Scanning & Highlight Effects** | **`Border Beam`, `Blur Fade` & `Number Ticker`** — [Magic UI](https://magicui.design) | `MemeUrlFetcher` scanning box, active `DropZone` drag border, Creator KPI counters, staggered feed reveals | GPU-composited rotating light beam around URL box while fetching; tabular rolling numbers. |
+| **Mobile Sheets** | **`Vaul` Drawer** — [vaul](https://github.com/emilkowalski/vaul) | Mobile **ConvertDrawer**, **Inspector**, **CollectionPicker**, **Studio properties panel** (`<= 760px`) | Native iOS-like draggable bottom sheet with momentum snap points and scroll guards. |
+| **Stacked Toasts** | **`Sonner` Toast** — [sonner](https://github.com/emilkowalski/sonner) | Replace manual `.toast` & fix collisions with `.cookie-banner`, `.url-paste-toast`, and mobile `.pack-actions` | Stacking swipe-to-dismiss toasts with built-in `toast.promise()` and **Undo** action buttons. |
+| **Command Menu** | **`cmdk`** — [cmdk](https://github.com/pacocoursey/cmdk) | Upgrade `src/components/layout/CommandPalette.jsx` | Instant fuzzy search, keyboard navigation, grouped actions (*Actions*, *Search Memes*, *Paste URL*, *Saved*). |
+| **Before / After Cutout** | **`react-compare-slider`** — [GitHub](https://github.com/nerdyman/react-compare-slider) | **Studio Cutout tool** (`u2netp.onnx` AI cutout vs. original) & **Meme Filter preview** | Draggable pointer + keyboard-accessible divider to inspect cutout edges & feathering. |
+| **Infinite Virtual Grid** | **`@tanstack/react-virtual`** — [tanstack.com/virtual](https://tanstack.com/virtual) | **`/shared?tab=memes` endless feed** (once > 100 cards loaded) | Keeps DOM node count flat at 60fps on mid-range Android devices. |
+| **Micro-Delight** | **`canvas-confetti`** — [npm](https://www.npmjs.com/package/canvas-confetti) | First sticker published online, full ZIP download complete, `#1 Creator` unlock | Subtle burst in brand colors (`#ffcf48`, `#bc9cff`, `#ff88a7`, `#5de1ac`), skipped on reduced motion. |
+| **UI Display & Mono Fonts** | **`@fontsource-variable/bricolage-grotesque`** + **`@fontsource-variable/jetbrains-mono`** | Display font for Hero H1, OTT Onboarding, Rank Badges, Empty States; Mono for URL bar, dimensions, sizes, `Ctrl/⌘K` | Distinctive character for display headings + crisp tabular technical specs. |
+| **Regional Meme Fonts** | **`@fontsource/rozha-one`** + **`@fontsource/anek-devanagari`**, **`anek-tamil`**, **`anek-bangla`**, **`anek-gujarati`**, **`anek-kannada`**, **`anek-malayalam`**, **`anek-gurmukhi`** | Lazy-loaded inside **Studio Font Picker** & **Meme Typography Presets** per selected region | Verified Fontsource 5.3 OFL packs — bold authentic regional meme typography. |
+| **Texture System** | **Inline SVG `feTurbulence` Grain** + **Calibrated Dark/Light Checker** + **Halftone Dot Wash** + **Cutting-Mat Crosshairs** | Page backdrop, DropZone, dark Studio canvas, Trending ribbons | Zero HTTP requests, pure inline SVG/CSS, instant physical sticker-sheet feel. |
+
+---
+
+## 6. New High-Impact UI/UX Features
+
+1. **Saved Collections / Mood Boards (`/shared?tab=saved`)** — Browse, filter, rename, delete, open in Studio, and export bookmarked memes as `universal-stickers.zip`.
+2. **Live Chat Bubble & Story Mockup Previewer** — Switch between **WhatsApp Dark**, **WhatsApp Light**, **Telegram**, **Discord**, and **IG Story Safe-Zone** right inside Export & Inspector.
+3. **Interactive Before/After Cutout Compare Slider** — Drag to verify AI cutout (`u2netp.onnx`) edges before saving.
+4. **Holographic Vinyl Foil Cards** — Pointer-reactive tilt + prismatic foil glare on Top `#1–#3` Creators and Featured Drops.
+5. **7 One-Click Studio Typography Presets** — Wires up the unused `.typo-preset-grid` CSS in `Inspector.jsx`.
+6. **Smart `Ctrl/⌘K` Command Palette (`cmdk`)** — OS-aware shortcut badge, URL detection, instant navigation to Saved Collections.
+7. **Border Beam URL Scanner** — Rotating conic gold/lilac beam on `MemeUrlFetcher` and active drag-over `DropZone`.
+8. **Virtualized Infinite Grid + Scroll Restoration + Back-to-Top** — Smooth 60fps endless browsing that remembers your exact scroll position.
+
+---
+
+## 7. Package Installation Commands
+
+```sh
+# Core UI/UX, Motion, Virtualization & Feedback (React 18 compatible)
+npm install motion vaul sonner cmdk react-compare-slider @tanstack/react-virtual canvas-confetti
+
+# Primary Display, Mono & Bold Devanagari Meme Fonts
+npm install @fontsource-variable/bricolage-grotesque @fontsource-variable/jetbrains-mono @fontsource/rozha-one
+
+# Lazy-Loaded Regional Indian Meme Fonts (install the regions you enable)
+npm install @fontsource/anek-devanagari @fontsource/anek-tamil @fontsource/anek-bangla @fontsource/anek-gujarati @fontsource/anek-kannada @fontsource/anek-malayalam @fontsource/anek-gurmukhi
+```
+
+---
+
+## 8. Drop-In Source Code (Vanilla React + Your CSS Tokens)
+
+### 8.1 `src/components/ui/HoloStickerCard.jsx`
+
+```jsx
+import { useRef } from 'react'
+
+export default function HoloStickerCard({ children, className = '', foil = true, maxTilt = 7 }) {
+  const ref = useRef(null)
+
+  function onMove(e) {
+    if (e.pointerType !== 'mouse' || !ref.current) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const rect = ref.current.getBoundingClientRect()
+    const px = (e.clientX - rect.left) / rect.width
+    const py = (e.clientY - rect.top) / rect.height
+    const rx = (0.5 - py) * maxTilt * 2
+    const ry = (px - 0.5) * maxTilt * 2
+    ref.current.style.setProperty('--mx', `${px * 100}%`)
+    ref.current.style.setProperty('--my', `${py * 100}%`)
+    ref.current.style.setProperty('--rx', `${rx.toFixed(2)}deg`)
+    ref.current.style.setProperty('--ry', `${ry.toFixed(2)}deg`)
+    ref.current.style.setProperty('--foil-o', '1')
+  }
+
+  function onLeave() {
+    if (!ref.current) return
+    ref.current.style.setProperty('--rx', '0deg')
+    ref.current.style.setProperty('--ry', '0deg')
+    ref.current.style.setProperty('--foil-o', '0')
+  }
+
+  return (
+    <div
+      ref={ref}
+      className={`holo-card${foil ? ' has-foil' : ''}${className ? ' ' + className : ''}`}
+      onPointerMove={onMove}
+      onPointerLeave={onLeave}
+    >
+      {children}
+      {foil && <span className="holo-glare" aria-hidden="true" />}
+    </div>
+  )
+}
+```
+
+### 8.2 `src/components/ui/ChatPlatformPreview.jsx`
+
+```jsx
+import { useState } from 'react'
+
+const PLATFORMS = [
+  { id: 'wa-dark', label: 'WhatsApp Dark', bg: '#0b141a', bubble: '#202c33', text: '#e9edef', time: '10:42 PM' },
+  { id: 'wa-light', label: 'WhatsApp Light', bg: '#efeae2', bubble: '#ffffff', text: '#111b21', time: '10:42 PM' },
+  { id: 'tg-dark', label: 'Telegram', bg: '#17212b', bubble: '#2b5278', text: '#f5f5f5', time: '10:42' },
+  { id: 'discord', label: 'Discord', bg: '#313338', bubble: '#2b2d31', text: '#dbdee1', time: 'Today 22:42' },
+  { id: 'story', label: 'IG Story', bg: 'linear-gradient(160deg,#3b1d5e,#c0295c 55%,#f5a623)', bubble: 'transparent', text: '#fff', time: 'Safe zone' },
+]
+
+export default function ChatPlatformPreview({ src, alt = 'Sticker preview' }) {
+  const [active, setActive] = useState('wa-dark')
+  const p = PLATFORMS.find(x => x.id === active) || PLATFORMS[0]
+  const isStory = p.id === 'story'
+
+  return (
+    <div className="chat-preview-wrap">
+      <div className="chat-preview-tabs" role="tablist" aria-label="Preview platform">
+        {PLATFORMS.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active === item.id}
+            onClick={() => setActive(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div
+        className={`chat-preview-stage${isStory ? ' is-story' : ''}`}
+        style={{ background: p.bg, color: p.text }}
+      >
+        {isStory && <div className="story-safe-guide top" aria-hidden="true">Header / profile area</div>}
+        <div className="chat-preview-sticker-row">
+          {!isStory && (
+            <div className="chat-bubble-msg" style={{ background: p.bubble }}>
+              <span>Send that sticker 😂</span>
+              <small>{p.time}</small>
+            </div>
+          )}
+          <div className="chat-sticker-slot">
+            <img src={src} alt={alt} />
+            {!isStory && <span className="chat-sticker-time">{p.time}</span>}
+          </div>
+        </div>
+        {isStory && <div className="story-safe-guide bottom" aria-hidden="true">Reply bar safe zone</div>}
+      </div>
+    </div>
+  )
+}
+```
+
+### 8.3 `src/components/ui/CutoutCompare.jsx`
+
+```jsx
+import { ReactCompareSlider, ReactCompareSliderImage } from 'react-compare-slider'
+
+export default function CutoutCompare({ originalUrl, cutoutUrl, label = 'Compare original and cutout' }) {
+  return (
+    <div className="cutout-compare-shell checker-bg" aria-label={label}>
+      <span className="compare-pill left">Original</span>
+      <span className="compare-pill right">Cutout</span>
+      <ReactCompareSlider
+        defaultPosition={50}
+        itemOne={<ReactCompareSliderImage src={originalUrl} alt="Original image" style={{ objectFit: 'contain' }} />}
+        itemTwo={<ReactCompareSliderImage src={cutoutUrl} alt="Cutout result" style={{ objectFit: 'contain' }} />}
+        style={{ width: '100%', height: '240px' }}
+      />
+    </div>
+  )
+}
+```
+
+### 8.4 `src/components/ui/AppToaster.jsx` & `src/utils/celebrate.js`
+
+```jsx
+// src/components/ui/AppToaster.jsx
+import { Toaster } from 'sonner'
+
+export default function AppToaster() {
+  return (
+    <Toaster
+      position="bottom-center"
+      richColors
+      closeButton
+      expand={false}
+      offset="calc(20px + env(safe-area-inset-bottom))"
+      toastOptions={{
+        style: {
+          background: 'var(--raised)',
+          color: 'var(--text)',
+          border: '1px solid var(--outline)',
+          borderRadius: '14px',
+          fontFamily: 'var(--font-ui)',
+        },
+      }}
+    />
+  )
+}
+```
+
+```js
+// src/utils/celebrate.js
+import confetti from 'canvas-confetti'
+
+export function celebrateStickers() {
+  if (typeof window === 'undefined') return
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  confetti({
+    particleCount: 55,
+    spread: 65,
+    origin: { y: 0.72 },
+    colors: ['#ffcf48', '#bc9cff', '#ff88a7', '#5de1ac', '#73bcff'],
+  })
+}
+```
+
+### 8.5 `src/studio/typographyPresets.js`
+
+```js
+// Wire into src/studio/Inspector.jsx using existing .typo-preset-grid CSS
+export const TYPOGRAPHY_PRESETS = [
+  {
+    id: 'classic-impact',
+    label: 'Classic Impact',
+    patch: {
+      font: 'Anton',
+      uppercase: true,
+      bold: false,
+      italic: false,
+      fill: '#ffffff',
+      stroke: '#000000',
+      strokeWidth: 10,
+      outline: 0,
+      pill: false,
+      leading: 1.08,
+      spacing: 2,
+      align: 'center',
+    },
+  },
+  {
+    id: 'desi-caption-bar',
+    label: 'Desi Caption Bar',
+    patch: {
+      font: 'Baloo 2 Variable',
+      uppercase: false,
+      bold: true,
+      italic: false,
+      fill: '#14121b',
+      strokeWidth: 0,
+      outline: 0,
+      pill: true,
+      pillColor: '#ffffff',
+      leading: 1.38,
+      spacing: 0,
+      align: 'center',
+    },
+  },
+  {
+    id: 'comic-bubble',
+    label: 'Comic Bubble',
+    patch: {
+      font: 'Bangers',
+      uppercase: false,
+      bold: false,
+      italic: false,
+      fill: '#ffcf48',
+      stroke: '#19171d',
+      strokeWidth: 8,
+      outline: 0,
+      pill: false,
+      leading: 1.15,
+      spacing: 2,
+      rotation: -2,
+      align: 'center',
+    },
+  },
+  {
+    id: 'breaking-news',
+    label: 'Breaking News',
+    patch: {
+      font: 'Oswald',
+      uppercase: true,
+      bold: true,
+      italic: false,
+      fill: '#ffffff',
+      strokeWidth: 0,
+      outline: 0,
+      pill: true,
+      pillColor: '#d62839',
+      leading: 1.12,
+      spacing: 1,
+      align: 'center',
+    },
+  },
+  {
+    id: 'cinema-subtitle',
+    label: 'Cinema Subtitle',
+    patch: {
+      font: 'DM Sans Variable',
+      uppercase: false,
+      bold: false,
+      italic: true,
+      fill: '#ffe169',
+      stroke: '#000000',
+      strokeWidth: 3,
+      shadow: true,
+      shadowColor: '#000000',
+      softness: 10,
+      offset: 2,
+      pill: false,
+      leading: 1.25,
+      align: 'center',
+    },
+  },
+  {
+    id: 'pov-pill',
+    label: 'POV Pill',
+    patch: {
+      font: 'DM Sans Variable',
+      uppercase: false,
+      bold: true,
+      italic: false,
+      fill: '#16161a',
+      strokeWidth: 0,
+      outline: 0,
+      pill: true,
+      pillColor: '#ffffff',
+      leading: 1.28,
+      spacing: 0,
+      align: 'center',
+    },
+  },
+  {
+    id: 'handwritten-note',
+    label: 'Sticker Note',
+    patch: {
+      font: 'Permanent Marker',
+      uppercase: false,
+      bold: false,
+      italic: false,
+      fill: '#ff4f87',
+      strokeWidth: 0,
+      outline: 10,
+      outlineColor: '#ffffff',
+      borderStyle: 'Classic',
+      pill: false,
+      leading: 1.2,
+      align: 'center',
+    },
+  },
+]
+```
+
+### 8.6 `src/studio/regionalFonts.js`
+
+```js
+// Lazy-loads regional meme font CSS only when selected by the user
+const loaders = {
+  hi: () => Promise.all([
+    import('@fontsource/rozha-one'),
+    import('@fontsource/anek-devanagari/800.css'),
+  ]),
+  ta: () => import('@fontsource/anek-tamil/800.css'),
+  bn: () => import('@fontsource/anek-bangla/800.css'),
+  gu: () => import('@fontsource/anek-gujarati/800.css'),
+  kn: () => import('@fontsource/anek-kannada/800.css'),
+  ml: () => import('@fontsource/anek-malayalam/800.css'),
+  pa: () => import('@fontsource/anek-gurmukhi/800.css'),
+}
+
+const loaded = new Set()
+
+export const REGIONAL_FONT_OPTIONS = [
+  { lang: 'hi', family: 'Rozha One', label: 'Hindi · Rozha One' },
+  { lang: 'hi', family: 'Anek Devanagari', label: 'Hindi · Anek Devanagari' },
+  { lang: 'ta', family: 'Anek Tamil', label: 'Tamil · Anek Tamil' },
+  { lang: 'bn', family: 'Anek Bangla', label: 'Bengali · Anek Bangla' },
+  { lang: 'gu', family: 'Anek Gujarati', label: 'Gujarati · Anek Gujarati' },
+  { lang: 'kn', family: 'Anek Kannada', label: 'Kannada · Anek Kannada' },
+  { lang: 'ml', family: 'Anek Malayalam', label: 'Malayalam · Anek Malayalam' },
+  { lang: 'pa', family: 'Anek Gurmukhi', label: 'Punjabi · Anek Gurmukhi' },
+]
+
+export async function loadRegionalFont(lang) {
+  const fn = loaders[lang]
+  if (!fn || loaded.has(lang)) return
+  loaded.add(lang)
+  await fn()
+  await document.fonts?.ready
+}
+```
+
+### 8.7 `src/styles/ui-upgrades.css`
+
+Import in `src/main.jsx` right after `./styles/v3.css` (plus `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/jetbrains-mono`):
+
+```css
+/* === 1. Expressive Typography Roles === */
+:root {
+  --font-display: 'Bricolage Grotesque Variable', 'Baloo 2 Variable', 'DM Sans Variable', sans-serif;
+  --font-ui: 'DM Sans Variable', 'Noto Sans Devanagari Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.hero h1,
+.ott-head h2,
+.shared-header h1,
+.creator-hero-copy h1,
+.st-empty h2 {
+  font-family: var(--font-display);
+}
+.url-fetch-bar input,
+.meta-chip,
+.header-cmd-btn kbd,
+.creator-rank {
+  font-family: var(--font-mono);
+}
+
+/* === 2. Contrast & Grain Layer Fixes === */
+main, .site-header, .site-footer { position: relative; z-index: 1; }
+body::after { z-index: 2; }
+.trend-pulse-label,
+.creator-rank { color: var(--accent); } /* Fixes yellow-on-white contrast in light mode */
+
+/* Calibrated dark-aware checkerboard inside Studio canvas */
+.studio-surface {
+  background: repeating-conic-gradient(var(--tex-checker-a) 0% 25%, var(--tex-checker-b) 0% 50%) 0 0 / 24px 24px;
+}
+
+/* === 3. Holographic Vinyl Tilt Card === */
+.holo-card {
+  --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 50%; --foil-o: 0;
+  position: relative;
+  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 220ms var(--ease-peel), box-shadow 220ms var(--ease-peel);
+  will-change: transform;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+}
+.holo-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--foil-o);
+  transition: opacity 260ms ease;
+  mix-blend-mode: color-dodge;
+  background:
+    radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.24), transparent 48%),
+    linear-gradient(125deg,
+      rgba(255, 207, 72, 0.16) 15%,
+      rgba(188, 156, 255, 0.22) 38%,
+      rgba(115, 188, 255, 0.20) 60%,
+      rgba(255, 136, 167, 0.18) 82%);
+}
+[data-theme="light"] .holo-glare { mix-blend-mode: soft-light; }
+
+/* === 4. Magic UI-style Border Beam === */
+@property --beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+.border-beam {
+  position: relative;
+  isolation: isolate;
+}
+.border-beam::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--beam-angle), transparent 65%, var(--gold) 80%, var(--lilac) 90%, transparent 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: beam-spin 2.2s linear infinite;
+}
+@keyframes beam-spin { to { --beam-angle: 360deg; } }
+
+/* === 5. Live Chat Platform Previewer === */
+.chat-preview-wrap { display: grid; gap: 10px; }
+.chat-preview-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
+.chat-preview-tabs button {
+  min-height: 34px; padding: 4px 10px; border-radius: 999px;
+  font-size: .78rem; border: 1px solid var(--line); background: var(--surface); color: var(--muted);
+}
+.chat-preview-tabs button[aria-selected="true"] {
+  background: var(--gold); color: var(--ink); border-color: var(--gold);
+}
+.chat-preview-stage {
+  position: relative; border-radius: 14px; padding: 18px 16px;
+  min-height: 210px; display: grid; align-content: center; border: 1px solid var(--line);
+}
+.chat-preview-stage.is-story {
+  aspect-ratio: 9 / 12; max-height: 300px; margin-inline: auto; width: 100%; max-width: 240px;
+}
+.chat-preview-sticker-row { display: grid; gap: 10px; justify-items: end; }
+.chat-preview-stage.is-story .chat-preview-sticker-row { justify-items: center; }
+.chat-bubble-msg {
+  padding: 8px 12px; border-radius: 12px 12px 2px 12px; font-size: .84rem;
+  display: flex; align-items: baseline; gap: 8px; justify-self: start;
+}
+.chat-bubble-msg small, .chat-sticker-time {
+  font-size: .68rem; opacity: .7; font-variant-numeric: tabular-nums;
+}
+.chat-sticker-slot { position: relative; display: grid; justify-items: end; gap: 3px; }
+.chat-sticker-slot img { width: 132px; height: 132px; object-fit: contain; }
+.story-safe-guide {
+  position: absolute; left: 8px; right: 8px; text-align: center; font-size: .68rem;
+  padding: 4px 6px; border: 1px dashed rgba(255, 255, 255, .55); border-radius: 8px;
+  background: rgba(0, 0, 0, .28); color: #fff; pointer-events: none;
+}
+.story-safe-guide.top { top: 8px; }
+.story-safe-guide.bottom { bottom: 8px; }
+
+/* === 6. Cutout Compare Pills === */
+.cutout-compare-shell { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.compare-pill {
+  position: absolute; top: 8px; z-index: 5; font-size: .7rem; font-weight: 700;
+  padding: 3px 8px; border-radius: 999px; background: rgba(16, 16, 20, .75); color: #fff; pointer-events: none;
+}
+.compare-pill.left { left: 8px; }
+.compare-pill.right { right: 8px; }
+
+/* === 7. Back-to-Top Floating Pill === */
+.back-to-top-btn {
+  position: fixed;
+  right: 20px;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  z-index: 32;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--outline);
+  box-shadow: var(--shadow-sticker-lift);
+  color: var(--text);
+  font-size: .82rem;
+  font-weight: 700;
+}
+.back-to-top-btn:hover { border-color: var(--accent); transform: translateY(-2px); }
+
+/* === 8. Mobile Horizontal Scroll Tabs === */
+@media (max-width: 640px) {
+  .shared-controls > .shared-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+  .shared-controls > .shared-tabs::-webkit-scrollbar { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .border-beam::before { animation: none; }
+  .holo-card { transform: none; }
+  .holo-glare { display: none; }
+}
+```
+
+---
+
+## 9. Master AI Agent Prompt (Copy & Paste)
+
+```markdown
+You are a senior React 18 UI/UX engineer upgrading **Universal Sticker Extractor** (React 18, Vite 5, React Router 6, Zustand, Konva, Dexie, Firebase Auth/Firestore, Lucide React, **vanilla CSS custom properties — DO NOT add Tailwind CSS**).
+
+### Hard Rules
+1. Keep ALL styling in vanilla CSS using the existing tokens in `src/styles/tokens.css` (dark + light modes). Never introduce Tailwind classes.
+2. Honor `@media (prefers-reduced-motion: reduce)` everywhere. Never animate layout properties (`width/height/top/left`) for continuous motion—stick to `transform`, `opacity`, `clip-path`, or CSS `@property` conic borders.
+3. Preserve full compatibility with the **standalone offline build** (`npm run standalone`), **prerendering** (`src/prerender.jsx`), and existing **`firestore.rules`**. Guard browser-only globals (`window`, `localStorage`, `matchMedia`) inside `useEffect` or runtime checks.
+4. Use `var(--accent)` (NOT `var(--gold)`) for any yellow text/icons on light-mode surfaces so WCAG AA contrast stays ≥ 4.5:1.
+5. Run `npm test`, `npm run lint`, and `npm run build` at the end and report results cleanly.
+
+---
+
+### Phase 1 — Fix Critical Bugs & Trust/Contrast Issues
+1. **`src/studio/StudioDialogs.jsx`**: Add missing `const [urlOpen, setUrlOpen] = useState(false)` so clicking **Import from URL** inside Studio doesn't crash with `ReferenceError`. Avoid stacking two native `<dialog>` modals on top of each other (swap views cleanly or lift `urlOpen` into `src/studio/Studio.jsx`).
+2. **`src/routes/SharedPage.jsx` & `src/routes/CreatorPage.jsx`**:
+   - Add a working **Retry** button inside `.feed-sentinel` when `loadMoreMemes()` fails (matching the toast text).
+   - Fix hardcoded `Download WebP` label in `SharedStickerDetail` to reflect `sticker.mimeType` (`image/png` vs `image/webp`).
+   - Hydrate `likedIds` for signed-in users on gallery & `CreatorPage` loads so heart states persist across refreshes.
+   - Add inline **Edit metadata** (title, caption, tags) for the owner on `/share/:shareId` using existing `updateSharedSticker()`.
+3. **CSS & Chrome Fixes (`tokens.css`, `v3.css`, `shared.css`, `studio.css`, `preview.css`, `global.css`, `SiteHeader.jsx`)**:
+   - Change `color: var(--gold)` -> `color: var(--accent)` on `.trend-pulse-label` and `.creator-rank`.
+   - Replace hardcoded `#bbbcc4 / #cfd0d7` on `.studio-surface` with `var(--tex-checker-a) / var(--tex-checker-b)`.
+   - Fix `.tool-row` mobile CSS grid rule (currently assumes 7 buttons via `:nth-child(7)` while there are 8 buttons).
+   - Fix `body::after` grain z-index layering (`main, .site-header, .site-footer { position: relative; z-index: 1; }`, `body::after { z-index: 2; }`).
+   - Make Command Palette shortcut badge OS-aware (`⌘K` on Mac, `Ctrl K` on Windows/Linux).
+   - Coordinate bottom fixed offsets so `.cookie-banner`, `.url-paste-toast`, `.toast`, and mobile `.pack-actions` never overlap.
+   - Persist Studio's `hints` dismissal in `localStorage`.
+4. **`src/routes/InfoPage.jsx`, `vercel.json` & Repo Hygiene**:
+   - Update `PrivacyPage` to accurately describe local-only ZIP extraction PLUS optional Google Sign-In, Firestore profiles/sharing, `sticker_consent` cookies, and `/api/fetch-meme`.
+   - Move `public/assets/aistudio/ai_studio_code_be79ba9b.txt` to `docs/ROADMAP-v3.md`. Remove unused `src/routes/StudioPage.jsx` if unreferenced.
+   - Add `/api/*` routing notes/config in `vercel.json` so `/api/memes`, `/api/meme-image`, and `/api/fetch-meme` work on production deploys, and add PWA `shortcuts` to `public/manifest.webmanifest`.
+
+---
+
+### Phase 2 — Install & Integrate New UI/UX Components
+Install React 18 compatible packages:
+`npm install motion vaul sonner cmdk react-compare-slider @tanstack/react-virtual canvas-confetti @fontsource-variable/bricolage-grotesque @fontsource-variable/jetbrains-mono @fontsource/rozha-one`
+
+Implement:
+1. **Saved Collections Tab (`/shared?tab=saved`)**:
+   - UI backed by `src/db/collections` to browse boards, filter items, rename/delete boards, remove items, open any meme in Studio, and export a board as `universal-stickers.zip`.
+2. **Expressive Typography, 7 Studio Presets & Regional Fonts**:
+   - Load `@fontsource-variable/bricolage-grotesque` & `@fontsource-variable/jetbrains-mono` in `src/main.jsx`.
+   - Wire `src/studio/typographyPresets.js` into `src/studio/Inspector.jsx` using `.typo-preset-grid`.
+   - Add `src/studio/regionalFonts.js` to lazy-load `@fontsource/rozha-one` and regional Anek fonts only when selected.
+3. **Holographic Vinyl Tilt Cards (`HoloStickerCard`)**:
+   - Apply pointer-reactive tilt + prismatic foil glare on Top `#1–#3` Creators, Featured Spotlight cards, and `/share/:id` stage. Disable on touch & reduced motion.
+4. **Border Beam Scanner & Active DropZone**:
+   - Apply pure CSS `@property --beam-angle` Border Beam to `.url-scan-box` and `.drop-zone.dragging`.
+5. **Live Chat Platform Previewer (`ChatPlatformPreview`)**:
+   - Tabs for **WhatsApp Dark**, **WhatsApp Light**, **Telegram**, **Discord**, and **IG Story Safe-Zone** inside `StudioExport.jsx` and `src/components/panels/Inspector.jsx`.
+6. **Before/After Cutout Compare Slider (`CutoutCompare`)**:
+   - Use `react-compare-slider` inside Studio Cutout mode whenever an AI or Plain cutout mask is active.
+7. **Stacked Toasts (`Sonner`) + Confetti Micro-Delight**:
+   - Mount `<AppToaster />` once in `src/App.jsx` with theme tokens & safe-area offset; use `toast.promise()` for ZIP export, background removal, and URL fetching; trigger `celebrateStickers()` on first publish or full pack export.
+8. **Motion, Command Menu & Mobile Bottom Sheets (`motion/react` + `cmdk` + `vaul`)**:
+   - `layoutId` gliding active pill on `/shared` tabs and `DualSearchBar` mode switcher; `AnimatePresence` modal/url-bar reveals.
+   - Upgrade `CommandPalette.jsx` to `cmdk` (adding quick-jump to Saved Collections, URL fetch detection, Region picker, Theme & Language toggle).
+   - Use `vaul` bottom sheet drawer on mobile (`<= 760px`) for `ConvertDrawer`, `Inspector`, and `CollectionPicker`.
+9. **Endless Feed Polish (`@tanstack/react-virtual` + Scroll Restoration + Back-to-Top)**:
+   - Save feed snapshot + `scrollY` in `sessionStorage` when navigating away from `/shared?tab=memes` and restore on Back.
+   - Virtualize feed rows with `useWindowVirtualizer` past 100 items.
+   - Add floating **Back to Top** button after scrolling > 900px.
+10. **i18n Catch-Up & Perceptual Deduplication**:
+    - Sync missing v2/v3 UI keys across `src/i18n/en.json` and `src/i18n/hi.json`.
+    - Optionally add near-duplicate perceptual `dHash` mode inside `src/components/dialogs/DuplicateDialog.jsx`.
+```
+
+---
+
+## 10. Recommended Execution Batches & Verification Checklist
+
+Run the prompt in focused batches instead of one giant diff:
+
+- **Batch 1 — Bugs, Contrast, Trust & Hygiene (Phase 1)**  
+  Verify: Studio Upload → Import from URL opens without crashing; Retry button appears on failed infinite scroll; light-mode `.trend-pulse-label` and `.creator-rank` pass contrast; `PrivacyPage` is accurate; `public/assets/aistudio/...` moved to `docs/`.
+- **Batch 2 — Collections + Fonts + Presets + Previewers (Phase 2: Items 1, 2, 5, 6)**  
+  Verify: Bookmark → `/shared?tab=saved` displays and exports boards as ZIP; all 7 Studio Typography Presets apply cleanly; Chat Platform Previewer renders all 5 platforms; Cutout Compare slider works with mouse, touch & arrow keys.
+- **Batch 3 — Tactile Visuals & Feedback (Phase 2: Items 3, 4, 7)**  
+  Verify: Holo cards tilt only on mouse + disable under `prefers-reduced-motion`; Border Beam animates smoothly on URL scan & drag-over; Sonner toasts never collide with Cookie Banner or mobile `pack-actions`.
+- **Batch 4 — Motion, Virtualization, `cmdk`, `vaul` & i18n (Phase 2: Items 8, 9, 10)**  
+  Verify: `layoutId` pills glide; Back navigation restores Memes feed scroll position; scrolling past 150 memes stays smooth on mobile; `npm test && npm run lint && npm run build && npm run standalone` all pass.

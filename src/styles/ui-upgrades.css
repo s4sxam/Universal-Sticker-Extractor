@@ -1,0 +1,692 @@
+/* === 1. Expressive Typography Roles === */
+:root {
+  --font-display: 'Bricolage Grotesque Variable', 'Baloo 2 Variable', 'DM Sans Variable', sans-serif;
+  --font-ui: 'DM Sans Variable', 'Noto Sans Devanagari Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.hero h1,
+.ott-head h2,
+.shared-header h1,
+.creator-hero-copy h1,
+.st-empty h2 {
+  font-family: var(--font-display);
+}
+
+.url-fetch-bar input,
+.meta-chip,
+.header-cmd-btn kbd,
+.creator-rank {
+  font-family: var(--font-mono);
+}
+
+/* === 2. Contrast & Grain Layer Rules === */
+/* Note: .site-header keeps z-index: 30 from layout.css */
+main,
+.site-footer {
+  position: relative;
+  z-index: 1;
+}
+
+body::after {
+  z-index: 2;
+}
+
+.trend-pulse-label,
+.creator-rank {
+  color: var(--accent);
+}
+
+/* Calibrated dark-aware checkerboard inside Studio canvas */
+.studio-surface {
+  background: repeating-conic-gradient(var(--tex-checker-a) 0% 25%, var(--tex-checker-b) 0% 50%) 0 0 / 24px 24px;
+}
+
+/* === 3. Holographic Vinyl Tilt Card === */
+.holo-card {
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 50%;
+  --foil-o: 0;
+  position: relative;
+  transform: perspective(900px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 220ms var(--ease-peel), box-shadow 220ms var(--ease-peel);
+  will-change: transform;
+  overflow: hidden;
+  border-radius: var(--radius-card, 18px);
+}
+
+.holo-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--foil-o);
+  transition: opacity 260ms ease;
+  mix-blend-mode: color-dodge;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.24), transparent 48%),
+    linear-gradient(
+      125deg,
+      rgba(255, 207, 72, 0.16) 15%,
+      rgba(188, 156, 255, 0.22) 38%,
+      rgba(115, 188, 255, 0.20) 60%,
+      rgba(255, 136, 167, 0.18) 82%
+    );
+}
+
+[data-theme="light"] .holo-glare {
+  mix-blend-mode: soft-light;
+}
+
+.leaderboard-card-holo {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.leaderboard-card-holo .leaderboard-card {
+  height: 100%;
+  border-radius: inherit;
+}
+
+/* === 4. Pure CSS Border Beam === */
+@property --beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.border-beam {
+  position: relative;
+  isolation: isolate;
+}
+
+.border-beam::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--beam-angle),
+    transparent 65%,
+    var(--gold) 80%,
+    var(--lilac) 90%,
+    transparent 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: beam-spin 2.2s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes beam-spin {
+  to {
+    --beam-angle: 360deg;
+  }
+}
+
+/* === 5. Live Chat Platform Previewer === */
+.chat-preview-wrap {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.chat-preview-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chat-preview-tabs button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-preview-tabs button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.chat-preview-tabs button[aria-selected="true"] {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+}
+
+.chat-preview-stage {
+  position: relative;
+  border-radius: 14px;
+  padding: 18px 16px;
+  min-height: 210px;
+  display: grid;
+  align-content: center;
+  border: 1px solid var(--line);
+}
+
+.chat-preview-stage.is-story {
+  aspect-ratio: 9 / 12;
+  max-height: 300px;
+  margin-inline: auto;
+  width: 100%;
+  max-width: 240px;
+}
+
+.chat-preview-sticker-row {
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+}
+
+.chat-preview-stage.is-story .chat-preview-sticker-row {
+  justify-items: center;
+}
+
+.chat-bubble-msg {
+  padding: 8px 12px;
+  border-radius: 12px 12px 2px 12px;
+  font-size: 0.84rem;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  justify-self: start;
+}
+
+.chat-bubble-msg small,
+.chat-sticker-time {
+  font-size: 0.68rem;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-sticker-slot {
+  position: relative;
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+}
+
+.chat-sticker-slot img {
+  width: 132px;
+  height: 132px;
+  object-fit: contain;
+}
+
+.story-safe-guide {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  text-align: center;
+  font-size: 0.68rem;
+  padding: 4px 6px;
+  border: 1px dashed rgba(255, 255, 255, 0.55);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.34);
+  color: #fff;
+  pointer-events: none;
+}
+
+.story-safe-guide.top {
+  top: 8px;
+}
+
+.story-safe-guide.bottom {
+  bottom: 8px;
+}
+
+/* === 6. Cutout Compare Slider === */
+.cutout-compare-shell {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  margin: 10px 0;
+}
+
+.compare-pill {
+  position: absolute;
+  top: 8px;
+  z-index: 5;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 16, 20, 0.78);
+  color: #fff;
+  pointer-events: none;
+}
+
+.compare-pill.left {
+  left: 8px;
+}
+
+.compare-pill.right {
+  right: 8px;
+}
+
+/* === 7. Back-to-Top Floating Pill === */
+.back-to-top-btn {
+  position: fixed;
+  right: 20px;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  z-index: 32;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--glass-bg, var(--raised));
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--outline, var(--line));
+  box-shadow: var(--shadow-sticker-lift, 0 8px 24px rgba(0, 0, 0, 0.28));
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 180ms ease, border-color 180ms ease;
+}
+
+.back-to-top-btn:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+
+body:has(.cookie-banner) .back-to-top-btn {
+  bottom: calc(108px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 760px) {
+  body:has(.pack-actions) .back-to-top-btn {
+    bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+}
+
+/* === 8. Saved Collections Tab === */
+.saved-wrap {
+  display: grid;
+  gap: 18px;
+}
+
+.saved-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.saved-boards-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.saved-board-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saved-board-chip[aria-pressed="true"] {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--ink);
+}
+
+.saved-board-chip .count {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  opacity: 0.78;
+}
+
+.saved-board-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.saved-board-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.saved-board-title h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-family: var(--font-display);
+}
+
+.saved-board-rename {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-board-rename input {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--outline, var(--line));
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.saved-create-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-create-form input {
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.saved-item-card .shared-card-media {
+  background: var(--surface);
+}
+
+.saved-item-meta {
+  font-size: 0.76rem;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* === 9. Motion Tabs Pill === */
+.shared-tabs button {
+  position: relative;
+  isolation: isolate;
+}
+
+.tab-active-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--gold);
+  pointer-events: none;
+}
+
+.shared-tabs button[aria-selected="true"].has-motion-pill,
+.shared-tabs button[aria-pressed="true"].has-motion-pill {
+  background: transparent;
+  color: var(--ink);
+  border-color: transparent;
+}
+
+.search-mode-track button {
+  position: relative;
+  isolation: isolate;
+}
+
+.mode-active-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 8px;
+  background: var(--gold);
+  pointer-events: none;
+}
+
+.search-mode-track button[aria-pressed="true"].has-motion-pill {
+  background: transparent;
+  color: var(--ink);
+  border-color: transparent;
+}
+
+/* === 10. cmdk Command Menu === */
+.cmdk-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(8, 8, 12, 0.62);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: start center;
+  padding: 12vh 16px 24px;
+}
+
+.cmdk-dialog {
+  width: min(560px, 100%);
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--outline, var(--line));
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.cmdk-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cmdk-input-wrap input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.98rem;
+  font-family: var(--font-ui);
+}
+
+.cmdk-input-wrap kbd {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.cmdk-list {
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.cmdk-empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+[cmdk-group-heading] {
+  padding: 8px 10px 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+[cmdk-item] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--text);
+  user-select: none;
+}
+
+[cmdk-item][data-selected="true"],
+[cmdk-item]:hover {
+  background: color-mix(in srgb, var(--gold) 18%, var(--surface));
+  color: var(--text);
+}
+
+[cmdk-item] .cmdk-item-hint {
+  margin-left: auto;
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+/* === 11. vaul Mobile Bottom Sheet === */
+.vaul-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(8, 8, 12, 0.58);
+  backdrop-filter: blur(4px);
+}
+
+.vaul-content {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 81;
+  display: flex;
+  flex-direction: column;
+  max-height: 88dvh;
+  background: var(--raised);
+  color: var(--text);
+  border-top: 1px solid var(--outline, var(--line));
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.45);
+  outline: none;
+}
+
+.vaul-handle {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--outline, var(--line));
+  margin: 10px auto 6px;
+  flex-shrink: 0;
+}
+
+.vaul-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 18px 12px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.vaul-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-family: var(--font-display);
+}
+
+.vaul-body {
+  padding: 16px 18px calc(22px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* === 12. Studio Presets & Regional Fonts === */
+.st-presets-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 8px 0 4px;
+  display: block;
+}
+
+.typo-preset-grid button {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: center;
+  min-height: 36px;
+  padding: 6px 8px;
+}
+
+/* === 13. Mobile Horizontal Scroll Tabs === */
+@media (max-width: 640px) {
+  .shared-controls > .shared-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .shared-controls > .shared-tabs::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* === 14. Sonner Safe-Area Offset === */
+[data-sonner-toaster] {
+  z-index: 60 !important;
+}
+
+body:has(.cookie-banner) [data-sonner-toaster] {
+  bottom: calc(98px + env(safe-area-inset-bottom)) !important;
+}
+
+@media (max-width: 760px) {
+  body:has(.pack-actions) [data-sonner-toaster] {
+    bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .border-beam::before {
+    animation: none;
+  }
+
+  .holo-card {
+    transform: none;
+  }
+
+  .holo-glare {
+    display: none;
+  }
+}

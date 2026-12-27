@@ -1,0 +1,6 @@
+{
+  "appId": "app.universal.stickers",
+  "appName": "Universal Sticker Extractor",
+  "webDir": "www",
+  "loggingBehavior": "none"
+}

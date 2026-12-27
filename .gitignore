@@ -1,0 +1,5 @@
+node_modules
+standalone/
+dist
+.env
+.DS_Store

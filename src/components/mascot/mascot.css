@@ -1,0 +1,228 @@
+.mascot-wrap {
+  --mascot-halo: var(--gold);
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(env(safe-area-inset-bottom) + var(--bottom-bars, 0px) + 16px);
+  z-index: var(--z-mascot, 42);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+  transition: transform 280ms var(--ease-peel), bottom 220ms var(--ease-peel);
+}
+
+.mascot-wrap.is-tucked {
+  transform: translateY(60%);
+}
+
+.mascot-btn {
+  pointer-events: auto;
+  width: 68px;
+  height: 64px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  border-radius: 50%;
+  position: relative;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.35)) drop-shadow(0 0 14px color-mix(in srgb, var(--mascot-halo) 42%, transparent));
+  transition: transform 220ms var(--ease-snap), filter 280ms ease;
+}
+
+.mascot-wrap.has-shades .mascot-btn {
+  filter: drop-shadow(0 0 16px #ff88a7) drop-shadow(0 0 22px #bc9cff);
+}
+
+.mascot-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.mascot-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  display: block;
+}
+
+.mascot-body {
+  transform-origin: 40px 66px;
+  animation: mascot-breathe 3.6s ease-in-out infinite;
+}
+
+.mascot-ring-group {
+  transform-origin: 40px 44px;
+  animation: mascot-ring-wobble 5s ease-in-out infinite;
+}
+
+.mascot-wrap.mood-surprised .mascot-body,
+.mascot-wrap.is-eating .mascot-body {
+  transform: rotate(-13deg) scale(1.06);
+}
+
+.mascot-wrap.mood-poked .mascot-body {
+  animation: mascot-jelly 480ms var(--ease-peel) both;
+}
+
+.mascot-wrap.mood-happy .mascot-body {
+  animation: mascot-hop 520ms var(--ease-snap) 2;
+}
+
+.mascot-wrap.mood-working .mascot-ring-group {
+  animation: mascot-ring-spin 0.9s linear infinite;
+}
+
+.mascot-chew {
+  transform-origin: 40px 41px;
+  animation: mascot-chew 320ms ease-in-out infinite alternate;
+}
+
+.mascot-bubble {
+  pointer-events: auto;
+  max-width: 220px;
+  padding: 8px 12px;
+  border-radius: 14px 14px 4px 14px;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--outline);
+  box-shadow: var(--shadow-sticker);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.mascot-bubble p {
+  margin: 0;
+}
+
+.mascot-bubble-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+.mascot-bubble-actions button {
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.mascot-bubble-actions button:hover {
+  border-color: var(--accent);
+}
+
+.mascot-heart {
+  position: absolute;
+  top: -8px;
+  right: 10px;
+  font-size: 18px;
+  color: var(--pink);
+  animation: mascot-float-up 750ms ease-out forwards;
+  pointer-events: none;
+}
+
+.mascot-zzz {
+  position: absolute;
+  top: -12px;
+  right: 6px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--lilac);
+  animation: mascot-zzz 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.mascot-spit-thumb {
+  position: fixed;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: var(--z-toast, 95);
+  border-radius: 8px;
+  will-change: transform, opacity;
+}
+
+@keyframes mascot-breathe {
+  0%, 100% { transform: rotate(-19deg) scale(1); }
+  50% { transform: rotate(-19deg) scale(1.03); }
+}
+
+@keyframes mascot-ring-wobble {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(3deg); }
+}
+
+@keyframes mascot-ring-spin {
+  0% { transform: rotate(-8deg) scaleX(0.95); }
+  50% { transform: rotate(8deg) scaleX(1.05); }
+  100% { transform: rotate(-8deg) scaleX(0.95); }
+}
+
+@keyframes mascot-jelly {
+  0% { transform: rotate(-19deg) scale(1, 1); }
+  25% { transform: rotate(-19deg) scale(1.18, 0.82); }
+  50% { transform: rotate(-19deg) scale(0.92, 1.08); }
+  75% { transform: rotate(-19deg) scale(1.04, 0.96); }
+  100% { transform: rotate(-19deg) scale(1, 1); }
+}
+
+@keyframes mascot-hop {
+  0%, 100% { transform: rotate(-19deg) translateY(0); }
+  50% { transform: rotate(-15deg) translateY(-9px); }
+}
+
+@keyframes mascot-chew {
+  from { transform: scaleY(0.5); }
+  to { transform: scaleY(1.25); }
+}
+
+@keyframes mascot-float-up {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(-28px) scale(1.15); opacity: 0; }
+}
+
+@keyframes mascot-zzz {
+  0%, 100% { transform: translate(0, 0) scale(0.85); opacity: 0.35; }
+  50% { transform: translate(6px, -12px) scale(1.1); opacity: 1; }
+}
+
+@media (max-width: 760px) {
+  .mascot-wrap {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(env(safe-area-inset-bottom) + var(--bottom-bars, 0px) + 12px);
+  }
+  .mascot-btn {
+    width: 56px;
+    height: 52px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-body,
+  .mascot-ring-group,
+  .mascot-chew,
+  .mascot-zzz,
+  .mascot-heart {
+    animation: none !important;
+  }
+}
+
+[data-calm="1"] .mascot-body,
+[data-calm="1"] .mascot-ring-group,
+[data-calm="1"] .mascot-chew,
+[data-calm="1"] .mascot-zzz,
+[data-calm="1"] .mascot-heart {
+  animation: none !important;
+}
