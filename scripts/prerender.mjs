@@ -9,7 +9,7 @@ const library = files.find((file) => /^library-[\w-]+\.js$/.test(file))
 const sharedCSS = files.find((file) => /^SharedPage-[\w-]+\.css$/.test(file))
 if (!start || !shared) throw new Error('Library entry missing from production build')
 const feedHead = [
-  '<script type="module" async crossorigin src="/assets/' + start + '"></script>',
+  '<script type="module" async crossorigin fetchpriority="high" src="/assets/' + start + '"></script>',
   library ? '<link rel="modulepreload" crossorigin href="/assets/' + library + '">' : '',
   '<link rel="modulepreload" crossorigin href="/assets/' + shared + '">',
   sharedCSS ? '<link rel="preload" as="style" href="/assets/' + sharedCSS + '">' : '',

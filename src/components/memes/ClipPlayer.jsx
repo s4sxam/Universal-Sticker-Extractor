@@ -13,6 +13,8 @@ import {
 } from 'lucide-react'
 import { bufferedThrough, formatClipTime, playedSeconds, watchTracker } from '../../services/clipPlayback'
 import { recordTasteEvent, TASTE_DELTAS } from '../../services/tasteProfile'
+import { releaseVideo } from '../../services/clipBuffer'
+import ClipMedia from './ClipMedia'
 import '../../styles/clip-player.css'
 
 const fraction = (part, total) => (total > 0 ? Math.min(1, Math.max(0, part / total)) * 100 + '%' : '0%')
@@ -25,6 +27,7 @@ export default function ClipPlayer({
   item,
   autoPlay = true,
   inline = false,
+  buffer,
   onDoubleTap,
   initiallyMuted = true,
   onMuteChange,
@@ -93,6 +96,10 @@ export default function ClipPlayer({
     const el = video.current
     if (!el) return
     const play = () => {
+      if (el.dataset.userPaused === 'true') {
+        setWaiting(false)
+        return
+      }
       if (!autoPlay || document.hidden || !el.paused) return
       if (blocked.current) {
         resume.current = true
@@ -109,10 +116,7 @@ export default function ClipPlayer({
       // Stop the offscreen media download as soon as a swipe removes its player.
       // StrictMode may immediately reattach the same node during development.
       queueMicrotask(() => {
-        if (!el.isConnected) {
-          el.removeAttribute('src')
-          el.load()
-        }
+        if (!el.isConnected) releaseVideo(el)
       })
     }
   }, [autoPlay, url, generation])
@@ -315,9 +319,10 @@ export default function ClipPlayer({
         </div>
       ) : (
         <>
-          <video
-            key={generation + '-' + attempt}
-            ref={video}
+          <ClipMedia
+            key={generation + '-' + attempt + '-' + url}
+            buffer={buffer}
+            videoRef={video}
             src={url}
             poster={poster}
             aria-label={title}

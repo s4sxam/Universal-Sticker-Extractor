@@ -2,9 +2,10 @@ import { feedKey, firstPage, readFeed, networkPlan } from './services/feedLoader
 import { loadMemePrefs } from './services/regionMix.js'
 import { loadTasteProfile } from './services/tasteProfile.js'
 import { LANGUAGES, MOODS, parseLocale } from './data/library.js'
+import { clipPolicy, releaseVideo } from './services/clipBuffer.js'
 
-// Give a direct link its actual first poster and caption while the UI loads.
-// Keep this outside the React root and never create a second video player.
+// Start the visible direct clip alongside the app download. ClipMedia moves
+// this exact node into the interactive player, preserving its network buffer.
 function showPoster(item, poster) {
   const root = document.getElementById('root')
   if (!root || !document.body || root.querySelector('.shared-page')) return
@@ -22,9 +23,53 @@ function showPoster(item, poster) {
   poster.addEventListener('error', () => poster.remove(), { once: true })
   box.append(poster, label, caption)
   document.body.append(box)
+  let video
+  const policy = clipPolicy(
+    navigator.connection,
+    matchMedia('(prefers-reduced-motion: reduce)').matches,
+    navigator.onLine,
+  )
+  const pauseHidden = () => {
+    if (document.hidden) video?.pause()
+  }
+  if (policy.depth && !item.embed && item.videoUrl?.startsWith('https://')) {
+    video = document.createElement('video')
+    video.id = 'clip-first'
+    video.playsInline = true
+    video.muted = true
+    video.loop = true
+    video.preload = 'auto'
+    video.poster = poster.src
+    video.src = item.videoUrl
+    const toggle = document.createElement('button')
+    toggle.type = 'button'
+    toggle.setAttribute('aria-label', 'Pause clip')
+    toggle.onclick = () => {
+      if (!box.contains(video)) return
+      video.dataset.userPaused = String(!video.paused)
+      if (video.paused) video.play().catch(() => {})
+      else video.pause()
+      toggle.setAttribute('aria-label', video.paused ? 'Play clip' : 'Pause clip')
+    }
+    box.prepend(video, toggle)
+    video.addEventListener(
+      'playing',
+      () => {
+        if (box.contains(video)) {
+          poster.remove()
+          label.remove()
+        }
+      },
+      { once: true },
+    )
+    document.addEventListener('visibilitychange', pauseHidden)
+    video.play().catch(() => toggle.setAttribute('aria-label', 'Play clip'))
+  }
   const observer = new MutationObserver(() => {
     if (location.href === target && !root.querySelector('.shared-page') && root.querySelector('.route-loading'))
       return
+    document.removeEventListener('visibilitychange', pauseHidden)
+    if (video && box.contains(video)) releaseVideo(video)
     box.remove()
     observer.disconnect()
   })
@@ -66,22 +111,8 @@ async function start() {
     const poster = new Image()
     poster.referrerPolicy = 'no-referrer'
     poster.fetchPriority = media === 'video' ? 'high' : 'low'
-    if (media === 'video') {
-      showPoster(item, poster)
-      // Warm only the active file host. No speculative video bytes.
-      if (
-        !item.embed &&
-        item.videoUrl?.startsWith('https://') &&
-        !matchMedia('(prefers-reduced-motion: reduce)').matches &&
-        !/^(slow-2g|2g)$/.test(navigator.connection?.effectiveType)
-      ) {
-        const link = document.createElement('link')
-        link.rel = 'preconnect'
-        link.href = new URL(item.videoUrl).origin
-        document.head.append(link)
-      }
-    }
     poster.src = url
+    if (media === 'video') showPoster(item, poster)
   }
 }
 start().catch(() => {

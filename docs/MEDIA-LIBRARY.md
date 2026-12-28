@@ -8,7 +8,7 @@ You can type a language name, a reaction, a title, or an indexed alias. Try `শ
 
 Open [Clips](http://localhost:3000/shared?tab=memes&media=video). Swipe up or down over the clip, scroll with the mouse wheel, or use the arrow buttons or keyboard. A single tap pauses or plays a direct video. Double-tap to like it. The right-hand buttons like, share, save, open the original or download an available file, and hide an item. Use the search button on smaller screens for more filters and preferences.
 
-Direct videos start muted and loop. Only the active card mounts a player. With Save-Data, 2G or reduced motion, tap Play to start. The seek bar is at the bottom. Fullscreen adds volume, speed and loop controls. Focus the player and use Space or K for play, M for mute, F for fullscreen, L for looping and the left and right arrows for seeking. A failed direct request tries the validated media proxy when available.
+Direct videos start muted and loop. Only the active card plays audio or video. With Save-Data or reduced motion, tap Play to start. The seek bar is at the bottom. Fullscreen adds volume, speed and loop controls. Focus the player and use Space or K for play, M for mute, F for fullscreen, L for looping and the left and right arrows for seeking. A failed direct request tries the validated media proxy when available.
 
 An embedded post opens the provider's player on tap. YouTube and Vimeo keep their own controls. See [YouTube's embedded player requirements](https://developers.google.com/youtube/terms/required-minimum-functionality).
 
@@ -23,7 +23,11 @@ The ranking uses this project's own scoring rules, inspired by [Meta's published
 
 ## Loading on slow connections
 
-A production visit to `/shared` starts the first request alongside the main application download. A direct Clips visit can display the first real poster and caption before the player mounts. The app combines simultaneous requests, fetches smaller first pages on slow connections and loads the next page near the end. Only nearby posters are mounted. Save-Data turns off poster prefetching.
+A production visit to `/shared` starts the first request alongside the application download. On a direct Clips visit, the visible video can start muted while the rest of the interface loads. The interactive player takes over the same video element. The app combines simultaneous requests, fetches smaller first pages on slow connections and loads the next page near the end.
+
+Once the visible clip is playing and sufficiently buffered, the feed prepares up to two upcoming clips on slower connections and three on faster ones. It starts them in sequence, giving priority to the nearest clip. A swipe promotes the existing media element as soon as the new card covers most of the screen. Only the foreground player records watch time. Moving out of the feed, changing filters or hiding the tab releases background buffers. Actual network stalls take priority over unfinished background requests.
+
+This trades some extra data for quicker swipes. Save-Data, reduced motion and offline mode disable background video requests. Embedded and sensitive clips are skipped. The browser controls how much media it preloads, and a fast swipe can overtake a download. Only nearby posters are mounted. Save-Data turns off poster prefetching.
 
 The tab keeps up to six first pages in session storage. Search results use memory only. Results are fresh for 90 seconds and expire after 30 minutes. A stale page can appear immediately while the next visit refreshes in the background. Use Refresh to ask for a different ordering immediately. Cached results are metadata. Actual video playback still depends on the media host and network.
 
@@ -70,4 +74,4 @@ Run `npm run sync:library` to refresh the stored metadata including oEmbed and s
 
 ## Verification
 
-Run `npm test` for the feed, search, regional scope, paging, invalid URL and range tests. Run `npm run lint` for the project's Firestore rules. For browser checks, scroll fast through multiple pages, go back up, change languages rapidly, switch tabs, preview two different sounds in succession, and open a direct clip and an embedded clip. Verify that switching tabs stops playback and that new rows stay below the current viewport. In Clips, swipe quickly and check that a single active video remains, double-tap to like, save and reload, open fullscreen, seek and try the keyboard. Use a throttled connection to compare a cold visit with a repeat visit. Measure the first API response, card render and first playing frame separately.
+Run `npm test` for the feed, search, regional scope, paging, invalid URL and range tests. Run `npm run lint` for the project's Firestore rules. For browser checks, scroll fast through multiple pages, go back up, change languages rapidly, switch tabs, preview two different sounds in succession, and open a direct clip and an embedded clip. Verify that switching tabs stops playback and that new rows stay below the current viewport. In Clips, swipe quickly and check that a single active video remains, double-tap to like, save and reload, open fullscreen, seek and try the keyboard. Use a throttled connection to compare a cold visit with a repeat visit. Measure the first API response, card render and first playing frame separately. To test swipe latency, allow the first direct clip to buffer, then check the time from moving to the next card until its first displayed frame. A request for a later byte range is normal. Repeated starts at byte zero on the same handoff can indicate a discarded buffer.

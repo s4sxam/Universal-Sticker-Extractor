@@ -13,15 +13,39 @@ import {
   AudioLines,
 } from 'lucide-react'
 import { LANGUAGES, moodName } from '../../data/library'
+import { clipPolicy, createClipBuffer, upcomingClips } from '../../services/clipBuffer'
 import ClipPlayer from './ClipPlayer'
 import '../../styles/clip-feed.css'
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const lowData = () => navigator.connection?.saveData || /^(slow-2g|2g)$/.test(navigator.connection?.effectiveType)
+function currentPolicy() {
+  return clipPolicy(navigator.connection, reduced(), navigator.onLine)
+}
+
+function useClipPolicy() {
+  const [policy, setPolicy] = useState(currentPolicy)
+  useEffect(() => {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setPolicy(currentPolicy())
+    motion.addEventListener?.('change', update)
+    navigator.connection?.addEventListener?.('change', update)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => {
+      motion.removeEventListener?.('change', update)
+      navigator.connection?.removeEventListener?.('change', update)
+      window.removeEventListener('online', update)
+      window.removeEventListener('offline', update)
+    }
+  }, [])
+  return policy
+}
 
 function ClipCard({
   item,
   active,
+  buffer,
+  autoPlay,
   muted,
   onMuteChange,
   blocked,
@@ -68,7 +92,8 @@ function ClipCard({
           initiallyMuted={muted}
           onMuteChange={onMuteChange}
           suspended={blocked}
-          autoPlay={!lowData() && !reduced()}
+          buffer={buffer}
+          autoPlay={autoPlay}
           onDoubleTap={doubleTap}
         />
       ) : (
@@ -169,10 +194,10 @@ export default function ClipFeed({
   ...actions
 }) {
   const viewport = useRef(null)
-  const timer = useRef(null)
+  const [buffer] = useState(() => createClipBuffer())
+  const { depth, slow, autoPlay } = useClipPolicy()
   const [index, setIndex] = useState(0)
-  const [settled, setSettled] = useState(0)
-  const [visible, setVisible] = useState(false)
+  const [visible, setVisible] = useState(() => !document.hidden && Boolean(document.getElementById('clip-first')))
   const [muted, setMuted] = useState(true)
   const [advance, setAdvance] = useState(false)
   const current = Math.min(index, items.length - 1)
@@ -194,8 +219,9 @@ export default function ClipFeed({
             },
             { threshold: [0, 0.45] },
           )
-    io?.observe(el)
-    update()
+    // Preserve the visible startup video until the first intersection result.
+    if (io) io.observe(el)
+    else update()
     document.addEventListener('visibilitychange', update)
     const resize =
       typeof ResizeObserver === 'undefined'
@@ -205,7 +231,6 @@ export default function ClipFeed({
           })
     resize?.observe(el)
     return () => {
-      clearTimeout(timer.current)
       io?.disconnect()
       resize?.disconnect()
       document.removeEventListener('visibilitychange', update)
@@ -213,16 +238,18 @@ export default function ClipFeed({
   }, [])
 
   useLayoutEffect(() => {
-    if (current !== index) {
-      setIndex(current)
-      setSettled(current)
-    }
+    if (current !== index) setIndex(current)
   }, [index, current])
 
+  useLayoutEffect(() => {
+    buffer.setWindow(visible && !blocked ? upcomingClips(items, current, depth) : [], slow)
+  }, [buffer, visible, blocked, items, current, depth, slow])
+
+  useLayoutEffect(() => () => buffer.setWindow([], false), [buffer])
+
   useEffect(() => {
-    if (visible && !blocked && hasMore && status === 'ready' && items.length - current <= (lowData() ? 2 : 4))
-      onMore()
-  }, [visible, blocked, hasMore, status, items.length, current, onMore])
+    if (visible && !blocked && hasMore && status === 'ready' && items.length - current <= depth + 2) onMore()
+  }, [visible, blocked, hasMore, status, items.length, current, onMore, depth])
 
   function go(next) {
     const el = viewport.current
@@ -268,9 +295,8 @@ export default function ClipFeed({
   function scroll() {
     const el = viewport.current
     const next = Math.min(items.length - 1, Math.max(0, Math.round(el.scrollTop / Math.max(1, el.clientHeight))))
+    // Switch as soon as most of the next card is visible, even before snap ends.
     setIndex(next)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => setSettled(next), 110)
   }
   return (
     <section className="clip-stage" aria-label="Meme clips">
@@ -283,8 +309,8 @@ export default function ClipFeed({
         tabIndex={0}
       >
         {items.map((item, i) => {
-          const near = Math.abs(i - current) <= (lowData() ? 0 : 1)
-          const active = i === current && i === settled && visible
+          const near = i === current || (visible && i >= current - 1 && i <= current + depth && depth > 0)
+          const active = i === current && visible
           return (
             <article
               className="rail-card"
@@ -300,6 +326,8 @@ export default function ClipFeed({
                 <ClipCard
                   item={item}
                   active={active}
+                  buffer={buffer}
+                  autoPlay={autoPlay}
                   blocked={blocked}
                   muted={muted}
                   onMuteChange={setMuted}
