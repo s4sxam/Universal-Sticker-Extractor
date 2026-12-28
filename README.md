@@ -25,9 +25,11 @@ To try it without signing in, open the web app and click **Try sample pack**. Se
 - **Creative Tools**: Layered canvas (`konva` / `react-konva`), fonts, curved text, shapes, brushes, on-device background removal (`onnxruntime-web` / plain cutout), motion animations, **GIF/MP4/PNG/JPG/WebP/Story** export, IndexedDB autosave (**My stickers**), and portable `.zip` project backups.
 
 ### 3. Community and sharing
-- Open **Community** at `/shared`. Pick a topic or **Videos**, tap a post to enlarge it, then swipe or use the arrow keys. Zoom in on pictures or use the video controls. Pull down at the top or press **Refresh** for a new selection.
-- **For you** uses your selected topics, regions and languages along with interactions saved on this device. Six original silent MP4 clips are bundled in `public/memes` so the Videos tab still works when Reddit is unavailable.
-- **Share** offers source links, downloads, and image copying or device sharing where supported. For community publishing, sign in with Google from the header or navigation drawer. Videos can be shared directly. The gallery accepts image posts.
+- Open **Community** at `/shared`. Choose **Images**, **Clips**, or **Sound FX**, then filter by language, mood, and topic. Search in Bengali, Tamil, Telugu, Hindi, Malayalam, Marathi or English. Regional feeds include native writing, transliteration and mixed-language posts.
+- **For you** uses selected topics, regions, languages and interactions saved on this device. Online media loads from its source. The server includes a small searchable [index of real provider links](docs/MEDIA-LIBRARY.md).
+- In **Clips**, swipe vertically or use the arrow keys. Tap a direct clip to play or pause, double-tap to like and open fullscreen for speed, volume and looping. Embedded videos open with YouTube or Vimeo. Press **Play** on a sound to preview it.
+- The feed loads smaller pages on slower connections and remembers recent results within the tab. See [playback, recommendations and data use](docs/MEDIA-LIBRARY.md#watching-clips).
+- Community publishing and following creators use Google sign-in. Browsing the library works without signing in.
 - Publish creations directly from **Studio** (via the top-bar **Share** button or Export), from the **Pack Inspector**, or by uploading an image directly on **`/shared`**.
 - Choose **Public** (listed in the Community Gallery at `/shared`) or **Unlisted** (accessible via `/share/:id`), add captions and up to 5 tags, like community stickers, manage visibility or delete your own uploads, and open any shared sticker directly in **Sticker Studio** for remixing.
 
@@ -61,7 +63,9 @@ The development server starts at `http://localhost:3000`.
 | `npm test` | Run all unit & integration tests (`tests/*.test.js`) |
 | `npm run lint` | Validate Firestore security rules (`eslint firestore.rules`) |
 | `npm run build` | Build production bundle, prerender static HTML routes, and build service worker |
-| `npm run preview` | Preview the built `dist/` bundle locally |
+| `npm start` | Serve the production build and media APIs after running `npm run build` |
+| `npm run sync:library` | Optionally update the server’s search index from the configured providers |
+| `npm run preview` | Preview the built static bundle locally. Use `npm start` for the API routes. |
 | `npm run standalone` | Build single-file offline HTML edition (`standalone/Universal-Sticker-Extractor.html`) |
 
 ## Community setup

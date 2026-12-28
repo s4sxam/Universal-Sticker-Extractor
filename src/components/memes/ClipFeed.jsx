@@ -1,0 +1,352 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  Bookmark,
+  Download,
+  ExternalLink,
+  EyeOff,
+  Heart,
+  Play,
+  RefreshCw,
+  Send,
+  AudioLines,
+} from 'lucide-react'
+import { LANGUAGES, moodName } from '../../data/library'
+import ClipPlayer from './ClipPlayer'
+import '../../styles/clip-feed.css'
+
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const lowData = () => navigator.connection?.saveData || /^(slow-2g|2g)$/.test(navigator.connection?.effectiveType)
+
+function ClipCard({
+  item,
+  active,
+  muted,
+  onMuteChange,
+  blocked,
+  liked,
+  saved,
+  safeMode,
+  busy,
+  onOpen,
+  onLike,
+  onSave,
+  onShare,
+  onDismiss,
+  onDownload,
+}) {
+  const [burst, setBurst] = useState(0)
+  const [revealed, setRevealed] = useState(false)
+  const hidden = safeMode && item.sensitive && !revealed
+  const poster = item.previewProxyUrl || item.imageUrl
+  const embedded = Boolean(item.embed)
+  const native = LANGUAGES[item.language]?.[1] || item.language
+  function doubleTap() {
+    if (!liked) onLike(item)
+    setBurst(performance.now())
+  }
+  if (hidden)
+    return (
+      <button className="rail-reveal" onClick={() => setRevealed(true)} type="button">
+        Tap to reveal
+      </button>
+    )
+  return (
+    <>
+      {poster && (
+        <img className="rail-ambient" src={poster} referrerPolicy="no-referrer" alt="" decoding="async" />
+      )}
+      {active && !embedded ? (
+        <ClipPlayer
+          inline
+          src={item.videoUrl}
+          fallback={item.proxyVideoUrl}
+          poster={poster}
+          item={item}
+          title={item.title}
+          initiallyMuted={muted}
+          onMuteChange={onMuteChange}
+          suspended={blocked}
+          autoPlay={!lowData() && !reduced()}
+          onDoubleTap={doubleTap}
+        />
+      ) : (
+        <button
+          type="button"
+          className="rail-poster"
+          aria-label={'Play ' + item.title}
+          onClick={() => onOpen(item)}
+        >
+          <img src={poster} alt="" referrerPolicy="no-referrer" decoding="async" />
+          {embedded && (
+            <span className="rail-play">
+              <Play size={27} fill="currentColor" />
+            </span>
+          )}
+        </button>
+      )}
+      <div className="rail-gradient" />
+      {burst > 0 && (
+        <Heart
+          className="rail-burst"
+          key={burst}
+          fill="currentColor"
+          aria-hidden="true"
+          onAnimationEnd={() => setBurst(0)}
+        />
+      )}
+      <div className="rail-caption">
+        <div className="rail-byline">
+          <span className="rail-avatar" aria-hidden="true">
+            <AudioLines size={18} />
+          </span>
+          <a href={item.postUrl || item.videoUrl} rel="noreferrer" target="_blank">
+            {item.author || item.source}
+          </a>
+        </div>
+        <h2 lang={item.language} dir="auto" title={item.title}>
+          {item.title}
+        </h2>
+        <div className="rail-tags">
+          <span>{native}</span>
+          {item.mood && <span>{moodName(item.mood)}</span>}
+          {item.author && <span>{item.source}</span>}
+        </div>
+      </div>
+      <div className="rail-actions">
+        <button
+          type="button"
+          title={liked ? 'Unlike' : 'Like'}
+          aria-label={liked ? 'Unlike clip' : 'Like clip'}
+          aria-pressed={liked}
+          className="rail-like"
+          onClick={() => onLike(item)}
+        >
+          <Heart fill={liked ? 'currentColor' : 'none'} />
+        </button>
+        <button type="button" title="Share" aria-label="Share clip" disabled={busy} onClick={() => onShare(item)}>
+          <Send />
+        </button>
+        <button
+          type="button"
+          title="Save to collection"
+          aria-label="Save clip"
+          aria-pressed={saved}
+          className="rail-save"
+          onClick={() => onSave(item)}
+        >
+          <Bookmark fill={saved ? 'currentColor' : 'none'} />
+        </button>
+        <button
+          type="button"
+          title={item.sourceOnly ? 'Open source' : 'Download clip'}
+          disabled={busy}
+          aria-label={item.sourceOnly ? 'Open clip source' : 'Download clip'}
+          onClick={() => onDownload(item)}
+        >
+          {item.sourceOnly ? <ExternalLink /> : <Download />}
+        </button>
+        <button type="button" title="Not interested" aria-label="Not interested" onClick={() => onDismiss(item)}>
+          <EyeOff />
+        </button>
+      </div>
+    </>
+  )
+}
+
+export default function ClipFeed({
+  items,
+  hasMore,
+  status,
+  total,
+  onMore,
+  onRefresh,
+  likedIds,
+  savedIds,
+  busyId,
+  blocked,
+  ...actions
+}) {
+  const viewport = useRef(null)
+  const timer = useRef(null)
+  const [index, setIndex] = useState(0)
+  const [settled, setSettled] = useState(0)
+  const [visible, setVisible] = useState(false)
+  const [muted, setMuted] = useState(true)
+  const [advance, setAdvance] = useState(false)
+  const current = Math.min(index, items.length - 1)
+  const currentRef = useRef(0)
+  currentRef.current = current
+  const last = current === items.length - 1
+
+  useEffect(() => {
+    const el = viewport.current
+    let onscreen = !('IntersectionObserver' in window)
+    const update = () => setVisible(onscreen && !document.hidden)
+    const io =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver(
+            ([entry]) => {
+              onscreen = entry.intersectionRatio >= 0.45
+              update()
+            },
+            { threshold: [0, 0.45] },
+          )
+    io?.observe(el)
+    update()
+    document.addEventListener('visibilitychange', update)
+    const resize =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            el.scrollTop = currentRef.current * el.clientHeight
+          })
+    resize?.observe(el)
+    return () => {
+      clearTimeout(timer.current)
+      io?.disconnect()
+      resize?.disconnect()
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    if (current !== index) {
+      setIndex(current)
+      setSettled(current)
+    }
+  }, [index, current])
+
+  useEffect(() => {
+    if (visible && !blocked && hasMore && status === 'ready' && items.length - current <= (lowData() ? 2 : 4))
+      onMore()
+  }, [visible, blocked, hasMore, status, items.length, current, onMore])
+
+  function go(next) {
+    const el = viewport.current
+    if (next >= items.length && hasMore) {
+      setAdvance(true)
+      if (status !== 'more') onMore()
+      return
+    }
+    el.scrollTo({
+      top: Math.min(items.length - 1, Math.max(0, next)) * el.clientHeight,
+      behavior: reduced() ? 'instant' : 'smooth',
+    })
+  }
+  useEffect(() => {
+    if (advance && status !== 'more') {
+      if (!last && status === 'ready') go(current + 1)
+      setAdvance(false)
+    }
+  }, [advance, status, last, current])
+
+  useEffect(() => {
+    function key(e) {
+      if (
+        !visible ||
+        blocked ||
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.altKey ||
+        e.ctrlKey ||
+        document.fullscreenElement ||
+        document.querySelector('dialog[open], .clip-player.is-expanded') ||
+        e.target.closest('input,select,textarea,[contenteditable]')
+      )
+        return
+      if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) return
+      e.preventDefault()
+      go(current + (/Down$/.test(e.key) ? 1 : -1))
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+
+  function scroll() {
+    const el = viewport.current
+    const next = Math.min(items.length - 1, Math.max(0, Math.round(el.scrollTop / Math.max(1, el.clientHeight))))
+    setIndex(next)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setSettled(next), 110)
+  }
+  return (
+    <section className="clip-stage" aria-label="Meme clips">
+      <div
+        className="clip-stream"
+        role="region"
+        aria-label="Swipe vertically to browse clips"
+        ref={viewport}
+        onScroll={scroll}
+        tabIndex={0}
+      >
+        {items.map((item, i) => {
+          const near = Math.abs(i - current) <= (lowData() ? 0 : 1)
+          const active = i === current && i === settled && visible
+          return (
+            <article
+              className="rail-card"
+              key={item.id}
+              data-meme-id={item.id}
+              data-language={item.language}
+              data-active={active ? 'true' : undefined}
+              aria-hidden={i !== current}
+              inert={i !== current ? '' : undefined}
+              aria-label={'Clip ' + (i + 1)}
+            >
+              {near && (
+                <ClipCard
+                  item={item}
+                  active={active}
+                  blocked={blocked}
+                  muted={muted}
+                  onMuteChange={setMuted}
+                  liked={likedIds.has(item.id)}
+                  saved={savedIds.has(item.id)}
+                  busy={busyId === item.id}
+                  {...actions}
+                />
+              )}
+            </article>
+          )
+        })}
+      </div>
+      <div className="rail-navigation">
+        <button
+          type="button"
+          aria-label="Previous clip"
+          title="Previous clip"
+          disabled={!current}
+          onClick={() => go(current - 1)}
+        >
+          <ArrowUp />
+        </button>
+        <span aria-live="polite" aria-atomic="true">
+          {current + 1} / {Math.max(total || 0, items.length)}
+        </span>
+        {last && !hasMore ? (
+          <button type="button" aria-label="Refresh clips" title="Refresh clips" onClick={onRefresh}>
+            <RefreshCw />
+          </button>
+        ) : (
+          <button type="button" aria-label="Next clip" title="Next clip" onClick={() => go(current + 1)}>
+            <ArrowDown />
+          </button>
+        )}
+      </div>
+      {last && (status === 'more' || status === 'retry') && (
+        <div className="rail-end">
+          {status === 'more' ? (
+            <span role="status">Loading more…</span>
+          ) : (
+            <button type="button" onClick={onMore}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

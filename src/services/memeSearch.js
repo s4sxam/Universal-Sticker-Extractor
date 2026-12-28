@@ -51,12 +51,12 @@ const STOP_WORDS = new Set([
 ])
 
 export function normalizeQuery(raw) {
-  let s = String(raw || '').toLowerCase().trim()
+  let s = String(raw || '').normalize('NFC').toLowerCase().trim()
   for (const [pattern, replacement] of HINGLISH_NORMALIZATIONS) {
     s = s.replace(pattern, replacement)
   }
   // Keep letters from all scripts (Latin, Devanagari, Tamil, Telugu, etc.) and numbers
-  s = s.replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  s = s.replace(/[^\p{L}\p{M}\p{N}\s\u200c\u200d]+/gu, ' ').replace(/\s+/g, ' ').trim()
   return s
 }
 
@@ -257,7 +257,8 @@ export function searchMemes(items, rawQuery, {
     }
     const sConcept = Math.min(1, conceptHits / 3.0)
 
-    const baseScore = wName * sName + wAlias * sAlias + wBm25 * sBm25 + wConcept * sConcept
+    const tagMatch = effectiveTokens.every(token=>descTokens.includes(token))
+    const baseScore = (tagMatch ? 0.18 : 0) + wName * sName + wAlias * sAlias + wBm25 * sBm25 + wConcept * sConcept
     const exactMatchBonus = (sName >= 0.9 || sAlias >= 0.9) ? 0.35 : 0
     const regionMatch = (regions.includes(item.region) || languages.includes(item.language)) ? 1 : 0
     const popNorm = Math.log1p(Math.max(0, Number(item.likes) || 0)) / Math.log1p(maxLikes)

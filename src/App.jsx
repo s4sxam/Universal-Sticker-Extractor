@@ -80,7 +80,7 @@ function usePageNavigation() {
       window.scrollTo(0, 0)
     }
     first.current = false
-  }, [location])
+  }, [location.pathname, location.hash])
 }
 
 export default function App() {

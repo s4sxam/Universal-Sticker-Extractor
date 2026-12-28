@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { recordTasteEvent, TASTE_DELTAS } from '../../services/tasteProfile'
-import { Bookmark, Download, EyeOff, Heart, Play, Share2, Sparkles } from 'lucide-react'
+import { LANGUAGES, moodName } from '../../data/library'
+import { Bookmark, Download, ExternalLink, EyeOff, Heart, Play, Share2, Sparkles } from 'lucide-react'
 
 export default function MemeCard({
   meme,
@@ -43,27 +44,37 @@ export default function MemeCard({
   const isNsfwLike = Boolean(meme.sensitive) && safeMode && !revealed
   useEffect(() => {
     const img = imgRef.current
-    if (!img || !loaded || isNsfwLike || !impressions || impressions.has(meme.id) ||
-        typeof IntersectionObserver === 'undefined') return
+    if (
+      !img ||
+      !loaded ||
+      isNsfwLike ||
+      !impressions ||
+      impressions.has(meme.id) ||
+      typeof IntersectionObserver === 'undefined'
+    )
+      return
     let entered
     let timer
-    const record = delta => {
+    const record = (delta) => {
       if (!document.hidden && !impressions.has(meme.id) && !document.querySelector('dialog[open]')) {
         impressions.add(meme.id)
-        recordTasteEvent(meme.tags, delta)
+        recordTasteEvent(meme, delta)
       }
       observer.disconnect()
     }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio >= 0.6) {
-        entered = entry.time
-        timer = setTimeout(() => record(TASTE_DELTAS.dwell), 2400)
-      } else if (entered !== undefined) {
-        clearTimeout(timer)
-        if (entry.time - entered < 400) record(TASTE_DELTAS.fastSkip)
-        entered = undefined
-      }
-    }, { threshold: 0.6 })
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.intersectionRatio >= 0.6) {
+          entered = entry.time
+          timer = setTimeout(() => record(TASTE_DELTAS.impression), 2400)
+        } else if (entered !== undefined) {
+          clearTimeout(timer)
+          if (entry.time - entered < 400) record(TASTE_DELTAS.fastSkip)
+          entered = undefined
+        }
+      },
+      { threshold: 0.6 },
+    )
     observer.observe(img)
     return () => {
       clearTimeout(timer)
@@ -72,19 +83,37 @@ export default function MemeCard({
   }, [loaded, isNsfwLike, impressions, meme])
 
   const showReasons = Array.isArray(meme.matchReasons) && meme.matchReasons.length > 0
-  const isEager = index < 8
+  const isEager = index < 4
   const isHighPriority = index < 4
 
   return (
     <li
-      className="meme-v3-card feed-item-enter"
+      className={'meme-v3-card' + (video ? ' clip-tile' : '')}
       data-meme-id={meme.id}
-      style={{ '--i': Math.min(index, 8) }}
+      data-language={meme.language}
+      data-mood={meme.mood}
     >
       <div className="meme-v3-media is-contain">
-        <button className={'open-meme' + (!loaded && !failed ? ' skel' : '')} type="button" aria-label={'View ' + meme.title}
-          disabled={isNsfwLike} onClick={() => onOpen(meme)}>
-          {failed ? <span className="poster-failed">Open original</span> : (
+        <button
+          className={'open-meme' + (!loaded && !failed ? ' skel' : '')}
+          type="button"
+          aria-label={'View ' + meme.title}
+          disabled={isNsfwLike}
+          onClick={() => onOpen(meme)}
+        >
+          {video && imgSrc && !failed && !isNsfwLike && (
+            <img
+              className="tile-ambient"
+              src={imgSrc}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              alt=""
+            />
+          )}
+          {failed || !imgSrc ? (
+            <span className="poster-failed">{video ? 'Play clip' : 'Preview unavailable'}</span>
+          ) : (
             <img
               ref={imgRef}
               src={imgSrc}
@@ -101,7 +130,11 @@ export default function MemeCard({
               }}
             />
           )}
-          {video && <span className="clip-tag"><Play size={13} fill="currentColor" />{meme.mediaType === 'gif' ? 'GIF' : meme.duration ? Math.floor(meme.duration / 60) + ':' + String(meme.duration % 60).padStart(2, '0') : 'Video'}</span>}
+          {video && (
+            <span className="clip-tag" aria-hidden="true">
+              <Play size={15} fill="currentColor" />
+            </span>
+          )}
         </button>
         {onDismiss && (
           <button
@@ -115,31 +148,35 @@ export default function MemeCard({
           </button>
         )}
         {isNsfwLike && (
-          <button
-            type="button"
-            className="meme-blur-veil"
-            onClick={() => setRevealed(true)}
-          >
+          <button type="button" className="meme-blur-veil" onClick={() => setRevealed(true)}>
             Tap to reveal
           </button>
         )}
       </div>
       <div className="meme-v3-body">
-        <button type="button" disabled={isNsfwLike} className="meme-v3-title" dir="auto" onClick={() => onOpen(meme)}>{meme.title}</button>
-        {showReasons && (
-          <div className="meme-match-reasons" aria-label="Matched terms">
-            {meme.matchReasons.map(reason => (
-              <span key={reason}>Match: {reason}</span>
-            ))}
-          </div>
-        )}
-        <div className="shared-card-stats tabular">
-          <span>{meme.source}</span>
-          {Number(meme.likes) > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{Number(meme.likes).toLocaleString()}</span>
-            </>
+        <button
+          type="button"
+          disabled={isNsfwLike}
+          className="meme-v3-title"
+          title={meme.title}
+          lang={meme.language}
+          dir="auto"
+          onClick={() => onOpen(meme)}
+        >
+          {meme.title}
+        </button>
+        <div
+          className="shared-card-stats tabular"
+          title={showReasons ? 'Matched ' + meme.matchReasons.join(', ') : meme.author}
+        >
+          <span>{LANGUAGES[meme.language]?.[1] || meme.language?.toUpperCase()}</span>
+          {meme.mood && <span className="card-mood">{moodName(meme.mood)}</span>}
+          {meme.postUrl ? (
+            <a className="media-credit" href={meme.postUrl} target="_blank" rel="noreferrer">
+              {meme.source}
+            </a>
+          ) : (
+            <span>{meme.source}</span>
           )}
         </div>
         <div className="meme-v3-actions">
@@ -155,18 +192,56 @@ export default function MemeCard({
               <Heart size={14} fill={liked ? 'currentColor' : 'none'} />
             </button>
           )}
-          <button type="button" disabled={busy} onClick={() => onDownload(meme)} title={video ? 'Download video' : 'Download PNG'} aria-label={'Download ' + meme.title}>
-            <Download size={17} />
-          </button>
-          {!video && <button type="button" disabled={busy} onClick={() => onStudio(meme)} title="Edit in Studio" aria-label={'Edit ' + meme.title + ' in Studio'}>
-            <Sparkles size={17} />
-          </button>}
+          {meme.sourceOnly ? (
+            <button
+              type="button"
+              onClick={() => onDownload(meme)}
+              title="Open source"
+              aria-label={'Open source for ' + meme.title}
+            >
+              <ExternalLink size={17} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onDownload(meme)}
+              title={video ? 'Download video' : 'Download PNG'}
+              aria-label={'Download ' + meme.title}
+            >
+              <Download size={17} />
+            </button>
+          )}
+          {!video && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onStudio(meme)}
+              title="Edit in Studio"
+              aria-label={'Edit ' + meme.title + ' in Studio'}
+            >
+              <Sparkles size={17} />
+            </button>
+          )}
           {onSave && (
-            <button type="button" className="icon-only" onClick={() => onSave(meme)} title="Save to collection" aria-label={'Save ' + meme.title}>
+            <button
+              type="button"
+              className="icon-only"
+              onClick={() => onSave(meme)}
+              title="Save to collection"
+              aria-label={'Save ' + meme.title}
+            >
               <Bookmark size={14} />
             </button>
           )}
-          <button type="button" className="icon-only" disabled={busy} onClick={() => onShare?.(meme)} title="Share" aria-label={'Share ' + meme.title}>
+          <button
+            type="button"
+            className="icon-only"
+            disabled={busy}
+            onClick={() => onShare?.(meme)}
+            title="Share"
+            aria-label={'Share ' + meme.title}
+          >
             <Share2 size={14} />
           </button>
         </div>
@@ -174,4 +249,3 @@ export default function MemeCard({
     </li>
   )
 }
-

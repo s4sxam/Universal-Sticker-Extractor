@@ -1,370 +1,347 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Download, LoaderCircle, Pause, Play, RefreshCw, Search, SlidersHorizontal, Volume2, X } from 'lucide-react'
-import { fetchSoundFxApi } from '../../services/creatorOps'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Download,
+  ExternalLink,
+  LoaderCircle,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react'
+import useMemeFeed from '../../hooks/useMemeFeed'
 import { formatPrefsBadge } from '../../services/regionMix'
 import { outputName } from '../../services/renameOps'
 import { saveFile } from '../../services/sheetOps'
-import { loadTasteProfile, recordTasteEvent, serializeTasteWeights, TASTE_DELTAS } from '../../services/tasteProfile'
+import { recordTasteEvent, TASTE_DELTAS } from '../../services/tasteProfile'
+import { LANGUAGES, moodName } from '../../data/library'
+import LibraryFilters from './LibraryFilters'
 
-const SFX_CATEGORIES = [
-  ['all', 'All'],
-  ['trending', 'Trending'],
-  ['reaction', 'Reaction'],
+const topics = [
+  ['reaction', 'Reactions'],
   ['comedy', 'Comedy'],
-  ['cartoon', 'Cartoon'],
   ['alerts', 'Alerts'],
   ['gaming', 'Gaming'],
+  ['cartoon', 'Cartoon'],
   ['anime', 'Anime'],
   ['animals', 'Animals'],
   ['bollywood', 'Bollywood'],
   ['cricket', 'Cricket'],
 ]
 
-const SAFE_AUDIO_EXTS = new Set(['mp3', 'ogg', 'oga', 'wav', 'webm', 'm4a', 'aac'])
-
-function formatDuration(seconds) {
-  const s = Number(seconds) || 0
-  if (s <= 0) return 'FX'
-  if (s < 10) return `${s.toFixed(1)}s`
-  const mins = Math.floor(s / 60)
-  const secs = Math.round(s % 60)
-  return mins > 0 ? `${mins}:${String(secs).padStart(2, '0')}` : `${secs}s`
+function release(audio) {
+  if (!audio) return
+  audio.onplaying = audio.onended = audio.onerror = audio.ontimeupdate = null
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
 }
 
-function safeProxyUrl(url) {
-  return typeof url === 'string' && url.startsWith('/api/sound-fx-audio?') ? url : ''
-}
-
-export default function SoundFxTab({ prefs, notify, onOpenPrefs }) {
-  const [category, setCategory] = useState('all')
+export default function SoundFxTab({
+  prefs,
+  notify,
+  onOpenPrefs,
+  language,
+  mood,
+  onFilter,
+  category,
+  onCategory,
+}) {
   const [query, setQuery] = useState('')
-  const [debouncedQuery, setDebouncedQuery] = useState('')
-  const [items, setItems] = useState([])
-  const [nextCursor, setNextCursor] = useState(null)
-  const [hasMore, setHasMore] = useState(false)
-  const [status, setStatus] = useState('loading')
-  const [error, setError] = useState('')
-  const [playingId, setPlayingId] = useState('')
-  const [audioLoadingId, setAudioLoadingId] = useState('')
-  const [progress, setProgress] = useState(0)
+  const [search, setSearch] = useState('')
+  const [playing, setPlaying] = useState('')
+  const [buffering, setBuffering] = useState(false)
   const [busyId, setBusyId] = useState('')
-  const [categoryCounts, setCategoryCounts] = useState({})
-
+  const [failed, setFailed] = useState('')
   const audioRef = useRef(null)
-  const inflightRef = useRef(null)
-  const itemsRef = useRef([])
-  const cursorRef = useRef(null)
-  const seedRef = useRef(Date.now().toString())
-  const prefetchedRef = useRef(new Set())
-  const sentinelRef = useRef(null)
-  itemsRef.current = items
-  cursorRef.current = nextCursor
-
-  const prefetchAudio = useCallback(item => {
-    const src = safeProxyUrl(item?.proxyUrl)
-    if (!src || prefetchedRef.current.has(src)) return
-    prefetchedRef.current.add(src)
-    fetch(src).catch(() => { prefetchedRef.current.delete(src) })
-  }, [])
+  const progress = useRef(null)
+  const sentinel = useRef(null)
+  const { items, refresh, loadMore, status, error, hasMore, counts, moodCounts, margin, offline } = useMemeFeed({
+    active: true,
+    media: 'audio',
+    prefs,
+    notify,
+    category,
+    query: search,
+    language,
+    mood,
+  })
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQuery(query.trim()), query.trim() ? 220 : 0)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setSearch(query.trim()), query.trim() ? 220 : 0)
+    return () => clearTimeout(timer)
   }, [query])
 
-  const paramsKey = useMemo(() => JSON.stringify({
-    category, q: debouncedQuery, regions: prefs.regions, langs: prefs.languages,
-    topics: prefs.topics, includeInternational: prefs.includeInternational, intlRatio: prefs.intlRatio,
-  }), [category, debouncedQuery, prefs])
-
-  const loadFeed = useCallback(async (action = 'loading') => {
-    const more = action === 'more'
-    const refresh = action === 'refresh'
-    if (more && (inflightRef.current || !cursorRef.current)) return
-    inflightRef.current?.abort()
-    const controller = new AbortController()
-    inflightRef.current = controller
-    setError('')
-    setStatus(action)
-
-    const profile = loadTasteProfile()
-    const existing = more ? itemsRef.current : []
-    const recentIds = refresh && !debouncedQuery ? existing.slice(0, 40).map(item => item.id) : []
-    const seed = more ? seedRef.current : Date.now().toString()
-    seedRef.current = seed
-
-    try {
-      const data = await fetchSoundFxApi({
-        category,
-        q: debouncedQuery,
-        regions: prefs.regions,
-        langs: prefs.languages,
-        topics: prefs.topics,
-        includeInternational: prefs.includeInternational,
-        intlRatio: prefs.intlRatio,
-        limit: 24,
-        seed,
-        refresh,
-        cursor: more ? cursorRef.current : '',
-        taste: serializeTasteWeights(profile),
-        recentIds,
-        excludeIds: existing.map(item => item.id),
-      }, controller.signal)
-      if (controller.signal.aborted) return
-      const seen = new Set(existing.map(item => item.id))
-      const fresh = data.items.filter(item => !seen.has(item.id))
-      setItems([...existing, ...fresh])
-      if (!navigator?.connection?.saveData) {
-        fresh.slice(0, 6).forEach(prefetchAudio)
-      }
-      setNextCursor(fresh.length && data.hasMore ? data.nextCursor : null)
-      setHasMore(Boolean(fresh.length && data.hasMore && data.nextCursor))
-      if (data.categoryCounts && Object.keys(data.categoryCounts).length) {
-        setCategoryCounts(data.categoryCounts)
-      }
-      setStatus('ready')
-      if (refresh) notify?.('Sound FX feed refreshed.')
-    } catch (err) {
-      if (controller.signal.aborted) return
-      if (more) {
-        setStatus('retry')
-      } else {
-        setStatus('error')
-        setError(err.message || 'Could not load sound FX.')
-      }
-    } finally {
-      if (inflightRef.current === controller) inflightRef.current = null
-    }
-  }, [category, debouncedQuery, prefs, notify, prefetchAudio])
+  function stop() {
+    const current = audioRef.current
+    audioRef.current = null
+    release(current)
+    setPlaying('')
+    setBuffering(false)
+  }
 
   useEffect(() => {
-    setItems([])
-    setNextCursor(null)
-    setHasMore(false)
-    loadFeed('loading')
+    setPlaying('')
+    setBuffering(false)
+    setFailed('')
     return () => {
-      inflightRef.current?.abort()
-      inflightRef.current = null
+      const old = audioRef.current
+      audioRef.current = null
+      release(old)
     }
-  }, [paramsKey, loadFeed])
-
-  useEffect(() => () => {
-    const audio = audioRef.current
-    if (audio) {
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
-    }
-  }, [])
+  }, [search, category, language, mood, prefs])
 
   useEffect(() => {
-    const el = sentinelRef.current
-    if (!el || !hasMore || status !== 'ready') return
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(e => e.isIntersecting)) loadFeed('more')
-    }, { rootMargin: '600px 0px' })
+    const el = sentinel.current
+    if (!el || status !== 'ready' || !hasMore || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) loadMore()
+      },
+      { rootMargin: margin + 'px 0px' },
+    )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [hasMore, status, loadFeed])
+  }, [status, hasMore, loadMore, items.length, margin])
 
-  function stopPlayback() {
-    const audio = audioRef.current
-    if (audio) audio.pause()
-    setPlayingId('')
-    setAudioLoadingId('')
-    setProgress(0)
+  function toggle(item) {
+    if (playing === item.id) return stop()
+    stop()
+    setFailed('')
+    setPlaying(item.id)
+    setBuffering(true)
+    // Each selection owns its player. A late rejection from the last play()
+    // must never stop the next item or show a second error toast.
+    const start = (useProxy) => {
+      const audio = new Audio()
+      audioRef.current = audio
+      audio.preload = 'none'
+      audio.onplaying = () => {
+        if (audioRef.current !== audio) return
+        setBuffering(false)
+        recordTasteEvent(item, TASTE_DELTAS.dwell)
+      }
+      audio.ontimeupdate = () => {
+        if (audioRef.current === audio && progress.current && audio.duration > 0) {
+          progress.current.style.width = Math.min(100, (100 * audio.currentTime) / audio.duration) + '%'
+        }
+      }
+      audio.onended = () => {
+        if (audioRef.current === audio) {
+          if (!document.hidden) recordTasteEvent(item, TASTE_DELTAS.complete)
+          stop()
+        }
+      }
+      const failure = () => {
+        if (audioRef.current !== audio) return
+        audioRef.current = null
+        release(audio)
+        if (!useProxy && item.proxyUrl?.startsWith('/api/sound-fx-audio?')) return start(true)
+        setPlaying('')
+        setBuffering(false)
+        setFailed(item.id)
+        notify?.('This sound is unavailable. Try the source link.', true)
+      }
+      audio.onerror = failure
+      audio.src = useProxy ? item.proxyUrl : item.audioUrl
+      audio.play().catch(failure)
+    }
+    start(!item.audioUrl)
   }
 
-  async function togglePlay(item) {
-    const src = safeProxyUrl(item.proxyUrl)
-    const audio = audioRef.current
-    if (!src || !audio) {
-      notify?.('This sound clip is unavailable.', true)
-      return
-    }
-    if (playingId === item.id) {
-      stopPlayback()
-      return
-    }
-    audio.pause()
-    setPlayingId(item.id)
-    setAudioLoadingId(item.id)
-    setProgress(0)
-    audio.src = src
-    try {
-      await audio.play()
-      recordTasteEvent(item.tags || [], TASTE_DELTAS.dwell)
-    } catch {
-      setPlayingId('')
-      setAudioLoadingId('')
-      notify?.('Could not play this sound effect.', true)
-    }
-  }
-
-  async function downloadFx(item) {
-    const src = safeProxyUrl(item.proxyUrl)
-    if (!src) return
+  async function download(item) {
+    if (!item.proxyUrl?.startsWith('/api/sound-fx-audio?')) return
     setBusyId(item.id)
     try {
-      const response = await fetch(src)
-      if (!response.ok) throw new Error('Download failed.')
+      const response = await fetch(item.proxyUrl)
+      if (!response.ok) throw Error()
       const blob = await response.blob()
-      const rawExt = String(item.format || '').toLowerCase()
-      const ext = SAFE_AUDIO_EXTS.has(rawExt) ? rawExt : 'mp3'
-      saveFile(blob, outputName(item.title, ext))
-      recordTasteEvent(item.tags || [], TASTE_DELTAS.download)
+      if (!blob.size || !/^(audio\/|application\/ogg)/.test(blob.type)) throw Error()
+      saveFile(blob, outputName(item.title, item.format === 'wav' ? 'wav' : 'mp3'))
+      recordTasteEvent(item, TASTE_DELTAS.download)
       notify?.('Sound FX downloaded.')
     } catch {
-      notify?.('Could not download sound FX right now.', true)
+      notify?.('Download failed. Try the source link.', true)
     } finally {
       setBusyId('')
     }
   }
-
+  function reload() {
+    stop()
+    refresh()
+  }
+  function filters(field, value) {
+    if (field === 'clear') {
+      setQuery('')
+      setSearch('')
+    }
+    onFilter(field, value)
+  }
   return (
     <section aria-label="Sound effects library">
-      <audio
-        ref={audioRef}
-        preload="none"
-        onPlaying={() => setAudioLoadingId('')}
-        onTimeUpdate={e => {
-          const el = e.currentTarget
-          if (el.duration > 0) setProgress(Math.min(100, (el.currentTime / el.duration) * 100))
-        }}
-        onEnded={() => {
-          setPlayingId('')
-          setAudioLoadingId('')
-          setProgress(0)
-        }}
-        onError={() => {
-          if (playingId) notify?.('Audio stream failed to load.', true)
-          setPlayingId('')
-          setAudioLoadingId('')
-          setProgress(0)
-        }}
-      />
-
       <div className="discover-toolbar">
-        <label className="discover-search">
+        <div className="discover-search">
           <Search size={17} />
           <input
             type="search"
+            dir="auto"
             value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Search sound FX — airhorn, laugh, boom, boing, alert…"
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search sounds and dialogue…"
             aria-label="Search sound effects"
           />
           {query && (
-            <button type="button" onClick={() => { setQuery(''); setDebouncedQuery('') }} aria-label="Clear search">
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setSearch('')
+                setQuery('')
+              }}
+            >
               <X size={16} />
             </button>
           )}
-        </label>
-        <button className="filter-action" type="button" onClick={onOpenPrefs}
-          title={formatPrefsBadge(prefs)} aria-label="Customize regions, languages and topics">
-          <SlidersHorizontal size={17} /><span>Preferences</span>
+        </div>
+        <button
+          className="filter-action"
+          type="button"
+          onClick={onOpenPrefs}
+          title={formatPrefsBadge(prefs)}
+          aria-label="Customize regions, languages and topics"
+        >
+          <SlidersHorizontal size={17} />
+          <span>Preferences</span>
         </button>
-        <button type="button" className="filter-action" disabled={status === 'refresh' || status === 'loading'}
-          onClick={() => loadFeed('refresh')} aria-label="Refresh sound FX">
-          <RefreshCw size={16} className={status === 'refresh' ? 'spin' : undefined} /><span>Refresh</span>
+        <button
+          className="filter-action"
+          type="button"
+          onClick={reload}
+          disabled={['refresh', 'loading'].includes(status)}
+          aria-label="Refresh sound FX"
+        >
+          <RefreshCw size={16} className={status === 'refresh' ? 'spin' : ''} />
+          <span>Refresh</span>
         </button>
       </div>
-
-      <div className="discover-categories" role="group" aria-label="Sound FX categories">
-        {SFX_CATEGORIES.map(([id, label]) => {
-          const count = id !== 'all' ? categoryCounts[id] : undefined
-          return (
-            <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}>
-              {id === 'all' && <Volume2 size={15} />} {label}{count > 0 ? ` (${count})` : ''}
-            </button>
-          )
-        })}
-      </div>
-
+      <LibraryFilters
+        language={language}
+        mood={mood}
+        onFilter={filters}
+        category={category}
+        onCategory={onCategory}
+        topics={topics}
+        counts={counts}
+        moodCounts={moodCounts}
+      />
+      {offline && (
+        <p className="feed-offline" role="status">
+          Showing saved results.{' '}
+          <button onClick={reload} type="button">
+            Retry
+          </button>
+        </p>
+      )}
       {status === 'loading' ? (
         <div className="sfx-grid" aria-busy="true" aria-label="Loading sound effects">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="sfx-card skel" style={{ minHeight: 92 }} />
+          {Array.from({ length: 8 }, (_, i) => (
+            <div key={i} className="sfx-card skel" style={{ minHeight: 100 }} />
           ))}
         </div>
-      ) : status === 'error' ? (
-        <div className="shared-empty">
+      ) : error ? (
+        <div className="shared-empty" role="alert">
           <h2>Could not load sound FX</h2>
           <p>{error}</p>
-          <button type="button" className="primary" onClick={() => loadFeed('loading')}>Retry</button>
+          <button className="primary" onClick={reload}>
+            Retry
+          </button>
         </div>
-      ) : items.length === 0 ? (
+      ) : !items.length ? (
         <div className="shared-empty">
-          <h2>No matching sound effects</h2>
-          <p>Try another keyword or switch back to All categories.</p>
-          <button type="button" className="secondary" onClick={() => { setCategory('all'); setQuery(''); setDebouncedQuery('') }}>
+          <h2>No matching sounds</h2>
+          <p>Try another mood or search term.</p>
+          <button className="secondary" onClick={() => filters('clear')}>
             Reset filters
           </button>
         </div>
       ) : (
         <>
           <ul className="sfx-grid">
-            {items.map(item => {
-              const isPlaying = playingId === item.id
-              const isBuffering = audioLoadingId === item.id
+            {items.map((item) => {
+              const active = playing === item.id
               return (
-                <li key={item.id} className={'sfx-card' + (isPlaying ? ' is-playing' : '')}
-                  onMouseEnter={() => prefetchAudio(item)} onFocus={() => prefetchAudio(item)}>
+                <li key={item.id} className={'sfx-card' + (active ? ' is-playing' : '')} data-sound-id={item.id}>
                   <button
                     type="button"
                     className="sfx-play-btn"
-                    onClick={() => togglePlay(item)}
-                    aria-label={(isPlaying ? 'Pause ' : 'Play ') + item.title}
+                    onClick={() => toggle(item)}
+                    aria-label={(active ? 'Stop ' : 'Play ') + item.title}
                   >
-                    {isBuffering ? (
-                      <LoaderCircle size={18} className="spin" />
-                    ) : isPlaying ? (
+                    {active && buffering ? (
+                      <LoaderCircle className="spin" size={18} />
+                    ) : active ? (
                       <Pause size={18} fill="currentColor" />
                     ) : (
                       <Play size={18} fill="currentColor" />
                     )}
                   </button>
-
                   <div className="sfx-body">
-                    <strong className="sfx-title" dir="auto">{item.title}</strong>
-                    <div className="sfx-meta tabular">
-                      <span>{item.source}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{formatDuration(item.duration)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{String(item.format || 'mp3').toUpperCase()}</span>
+                    <strong className="sfx-title" title={item.title} dir="auto" lang={item.language}>
+                      {item.title}
+                      {item.aliases?.[0] && ' · ' + item.aliases[0]}
+                    </strong>
+                    <div className="sfx-meta">
+                      {[
+                        LANGUAGES[item.language]?.[1],
+                        moodName(item.mood),
+                        item.duration ? Number(Number(item.duration).toFixed(1)) + 's' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </div>
+                    <a className="media-credit" href={item.postUrl} target="_blank" rel="noreferrer">
+                      {failed === item.id ? 'Try source' : item.source}
+                      {item.license === 'CC0 Public Domain' ? ' · CC0' : ''}
+                    </a>
                     <div className="sfx-progress" aria-hidden="true">
-                      <span style={{ width: isPlaying ? `${progress}%` : '0%' }} />
+                      <span key={active ? 'on' : 'off'} ref={active ? progress : null} style={{ width: 0 }} />
                     </div>
                   </div>
-
-                  <button
-                    type="button"
-                    className="sfx-dl-btn"
-                    disabled={busyId === item.id}
-                    onClick={() => downloadFx(item)}
-                    aria-label={'Download ' + item.title}
-                    title="Download audio"
-                  >
-                    {busyId === item.id ? <LoaderCircle size={16} className="spin" /> : <Download size={16} />}
-                  </button>
+                  {item.sourceOnly ? (
+                    <a
+                      className="sfx-dl-btn"
+                      href={item.postUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Download at source"
+                      aria-label={'Open source for ' + item.title}
+                    >
+                      <ExternalLink size={16} />
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="sfx-dl-btn"
+                      disabled={Boolean(busyId)}
+                      onClick={() => download(item)}
+                      aria-label={'Download ' + item.title}
+                      title="Download sound"
+                    >
+                      {busyId === item.id ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />}
+                    </button>
+                  )}
                 </li>
               )
             })}
           </ul>
-
-          <div className="feed-sentinel" ref={sentinelRef}>
-            {status === 'retry' ? (
-              <button type="button" className="secondary" onClick={() => loadFeed('more')}>
-                <RefreshCw size={15} /> Retry
+          {hasMore && (
+            <div ref={sentinel} className="feed-sentinel">
+              <button type="button" className="secondary" onClick={loadMore} disabled={status === 'more'}>
+                {status === 'retry' ? 'Retry' : status === 'more' ? 'Loading more…' : 'Load more sound FX'}
               </button>
-            ) : hasMore ? (
-              <button type="button" className="text-link" onClick={() => loadFeed('more')} disabled={status === 'more'}>
-                {status === 'more' ? 'Loading more…' : 'Load more sound FX'}
-              </button>
-            ) : null}
-          </div>
+            </div>
+          )}
         </>
       )}
     </section>

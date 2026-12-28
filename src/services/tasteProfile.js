@@ -6,6 +6,11 @@ export const TASTE_DELTAS = Object.freeze({
   dismiss: -2.0,
   fastSkip: -0.05,
   dwell: 0.3,
+  impression: 0.06,
+  skipClip: -0.6,
+  complete: 1.25,
+  replay: 0.65,
+  save: 2.4,
   like: 1.5,
   download: 2.2,
   remix: 3.0,
@@ -13,33 +18,71 @@ export const TASTE_DELTAS = Object.freeze({
 })
 
 export function createEmptyTasteProfile(now = Date.now()) {
-  return { weights: {}, hiddenIds: [], updatedAt: now }
+  return { weights: {}, session: {}, seenIds: [], hiddenIds: [], updatedAt: now }
 }
 
-/**
- * Decay old tastes (half-life ~14 days) and apply clamped event delta.
- */
+const clamp = (n, low, high) => Math.max(low, Math.min(high, n))
+const normalized = (value) =>
+  String(value || '')
+    .toLowerCase()
+    .normalize()
+    .trim()
+    .slice(0, 40)
+const generalTags = new Set([
+  'meme',
+  'memes',
+  'templates',
+  'trending',
+  'reaction',
+  'reactions',
+  'dialogue',
+  'comedy',
+])
+
+// Feature names are shared by the browser and server. Never send raw titles, queries
+// or account names as learned features.
+export function interestFeatures(item) {
+  const tags = [...new Set((item.tags || []).map(normalized).filter((tag) => tag && !generalTags.has(tag)))].slice(
+    0,
+    6,
+  )
+  const meta = [
+    ['lang', item.language],
+    ['mood', item.mood],
+    ['type', item.mediaType],
+    ['src', item.source],
+    ['topic', item.category],
+  ]
+  for (const [prefix, value] of meta) if (value) tags.push(prefix + '.' + normalized(value).slice(0, 32))
+  return tags
+}
+
+function decayWeights(base, tags, delta, factor) {
+  const next = Object.create(null)
+  for (const [key, v] of Object.entries(base || {})) {
+    const n = Number(v) * factor
+    if (Number.isFinite(n) && Math.abs(n) >= 0.02) next[key] = n
+  }
+  for (const tag of new Set(tags.map(normalized))) {
+    if (!tag) continue
+    next[tag] = clamp((next[tag] || 0) + delta, -10, 20)
+  }
+  if (Object.keys(next).length <= 128) return next
+  return Object.fromEntries(
+    Object.entries(next)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, 128),
+  )
+}
+
+// The long-term profile halves in 14 days. Recent interests fade in 45 minutes.
 export function updateTasteProfile(profile, memeTags = [], actionDelta = 0, now = Date.now()) {
   const base = profile || createEmptyTasteProfile(now)
-  const daysElapsed = Math.max(0, (now - (base.updatedAt || now)) / 86_400_000)
-  const decay = Math.pow(0.5, daysElapsed / 14)
-
-  const nextWeights = {}
-  for (const [key, val] of Object.entries(base.weights || {})) {
-    const decayed = Number(val) * decay
-    if (Number.isFinite(decayed) && Math.abs(decayed) >= 0.02) {
-      nextWeights[key] = decayed
-    }
-  }
-
-  for (const tag of memeTags) {
-    const k = String(tag || '').toLowerCase().trim()
-    if (!k) continue
-    nextWeights[k] = Math.max(-10, Math.min(20, (nextWeights[k] || 0) + actionDelta))
-  }
-
+  const elapsed = Math.max(0, now - (base.updatedAt ?? now))
   return {
-    weights: nextWeights,
+    weights: decayWeights(base.weights, memeTags, actionDelta, 0.5 ** (elapsed / (14 * 86400000))),
+    session: decayWeights(base.session, memeTags, actionDelta, 0.5 ** (elapsed / 2700000)),
+    seenIds: Array.isArray(base.seenIds) ? base.seenIds.slice(-80) : [],
     hiddenIds: Array.isArray(base.hiddenIds) ? base.hiddenIds.slice(-300) : [],
     updatedAt: now,
   }
@@ -50,7 +93,7 @@ export function addHiddenMemeId(profile, memeId, now = Date.now()) {
   const set = new Set(Array.isArray(base.hiddenIds) ? base.hiddenIds : [])
   if (memeId) set.add(String(memeId))
   return {
-    weights: { ...(base.weights || {}) },
+    ...base,
     hiddenIds: [...set].slice(-300),
     updatedAt: now,
   }
@@ -64,6 +107,8 @@ export function loadTasteProfile() {
     const parsed = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object') return createEmptyTasteProfile()
     return {
+      session: parsed.session && typeof parsed.session === 'object' ? parsed.session : {},
+      seenIds: Array.isArray(parsed.seenIds) ? parsed.seenIds.slice(-80) : [],
       weights: parsed.weights && typeof parsed.weights === 'object' ? parsed.weights : {},
       hiddenIds: Array.isArray(parsed.hiddenIds) ? parsed.hiddenIds : [],
       updatedAt: Number(parsed.updatedAt) || Date.now(),
@@ -77,36 +122,69 @@ export function saveTasteProfile(profile) {
   if (typeof localStorage === 'undefined') return profile
   try {
     localStorage.setItem(TASTE_STORAGE_KEY, JSON.stringify(profile))
-  } catch { /* Private browsing */ }
+  } catch {
+    /* Private browsing */
+  }
   return profile
 }
 
 export function resetTasteProfile() {
   const empty = createEmptyTasteProfile()
   if (typeof localStorage !== 'undefined') {
-    try { localStorage.removeItem(TASTE_STORAGE_KEY) } catch { /* ignore */ }
+    try {
+      localStorage.removeItem(TASTE_STORAGE_KEY)
+    } catch {
+      /* ignore */
+    }
   }
   return empty
 }
 
-export function recordTasteEvent(memeTags, actionDelta, dismissId = null) {
-  let profile = loadTasteProfile()
-  profile = updateTasteProfile(profile, memeTags, actionDelta)
-  if (dismissId) {
-    profile = addHiddenMemeId(profile, dismissId)
-  }
+export function recordTasteEvent(item, actionDelta, dismissId = null) {
+  if (!item) return
+  const features = Array.isArray(item) ? item : interestFeatures(item)
+  let profile = updateTasteProfile(loadTasteProfile(), features, actionDelta)
+  const id = item.memeId || item.id
+  if (id) profile.seenIds = [...profile.seenIds.filter((old) => old !== id), id].slice(-80)
+  if (dismissId) profile = addHiddenMemeId(profile, dismissId)
   return saveTasteProfile(profile)
 }
 
-export function serializeTasteWeights(profile, maxTags = 20) {
-  const weights = profile?.weights
-  if (!weights || typeof weights !== 'object') return ''
-  return Object.entries(weights)
-    .filter(([k, v]) => k && Number.isFinite(Number(v)) && Math.abs(Number(v)) >= 0.15)
-    .sort((a, b) => Math.abs(Number(b[1])) - Math.abs(Number(a[1])))
+export function combinedWeights(profile, now = Date.now()) {
+  const { weights, session } = updateTasteProfile(profile, [], 0, now)
+  const mixed = Object.create(null)
+  for (const key of new Set([...Object.keys(weights), ...Object.keys(session)])) {
+    mixed[key] = clamp((weights[key] || 0) * 0.7 + (session[key] || 0) * 0.8, -10, 20)
+  }
+  return mixed
+}
+
+export function serializeTasteWeights(profile, maxTags = 28) {
+  return Object.entries(combinedWeights(profile))
+    .filter(([k, v]) => k && Math.abs(v) >= 0.15)
+    .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
     .slice(0, maxTags)
-    .map(([k, v]) => `${encodeURIComponent(k)}:${Number(v).toFixed(2)}`)
+    .map(([k, v]) => encodeURIComponent(k.toWellFormed?.() || k) + ':' + v.toFixed(2))
     .join(',')
+    .slice(0, 1500)
+}
+
+export function interestScore(item, weights = {}) {
+  const features = interestFeatures(item)
+  let sum = 0
+  for (const tag of features) {
+    const weight = Number(weights[tag]) || 0
+    const strength =
+      tag.startsWith('type.') || tag.startsWith('topic.')
+        ? 0.28
+        : tag.startsWith('src.')
+          ? 0.52
+          : tag.startsWith('lang.')
+            ? 0.7
+            : 1
+    sum += strength * Math.tanh(weight / 5)
+  }
+  return 0.38 * Math.tanh(sum * 0.8)
 }
 
 function deterministicJitter(seed, id) {
@@ -123,14 +201,17 @@ function deterministicJitter(seed, id) {
  * Hybrid meme ranking score combining region affinity, topic affinity,
  * smoothed engagement, freshness decay, asset quality, and exploration jitter.
  */
-export function scoreMemeCandidate(meme, {
-  prefs = {},
-  taste = {},
-  maxEngagement = 50000,
-  seed = 'default',
-  now = Date.now(),
-  halfLifeHours = 24 * 30,
-} = {}) {
+export function scoreMemeCandidate(
+  meme,
+  {
+    prefs = {},
+    taste = {},
+    maxEngagement = 50000,
+    seed = 'default',
+    now = Date.now(),
+    halfLifeHours = 24 * 30,
+  } = {},
+) {
   const regions = prefs.regions || ['global']
   const langs = prefs.languages || ['en']
   const includeIntl = prefs.includeInternational !== false
@@ -145,25 +226,11 @@ export function scoreMemeCandidate(meme, {
     rScore = 0.55
   }
 
-  // Topic affinity T(m, u) + Reels-style learned taste bias
   const tags = Array.isArray(meme.tags) ? meme.tags : []
-  const explicitTopics = new Set(prefs.topics || [])
-  const weights = taste.weights || {}
-  let tAccum = 0
-  let tasteSum = 0
-  let tCount = 0
-  for (const rawTag of tags) {
-    const tag = String(rawTag).toLowerCase()
-    if (explicitTopics.has(tag)) tAccum += 0.65
-    if (Object.hasOwn(weights, tag)) {
-      const clamped = Math.max(-1, Math.min(1, weights[tag] / 6))
-      tAccum += clamped
-      tasteSum += clamped
-    }
-    tCount++
-  }
-  const tScore = tCount ? Math.max(0, Math.min(1, 0.4 + tAccum / Math.max(2, tCount))) : 0.4
-  const tasteBias = Math.max(-0.35, Math.min(0.45, tasteSum * 0.22))
+  const hits = tags.filter((tag) => prefs.topics?.includes(tag)).length
+  const tScore = Math.min(1, 0.3 + hits * 0.35)
+  const tasteBias = interestScore(meme, taste.weights)
+  const alreadySeen = taste.seen?.has(meme.id) ? 0.65 : 0
 
   // Smoothed engagement E(m)
   const L = Math.max(0, Number(meme.likes) || 0)
@@ -187,10 +254,55 @@ export function scoreMemeCandidate(meme, {
   // Exploration jitter
   const eps = deterministicJitter(seed, meme.id) * 0.12
 
-  return 0.25 * rScore + 0.22 * tScore + 0.23 * eScore + 0.18 * fScore + 0.12 * qScore + tasteBias + eps
+  return (
+    0.25 * rScore + 0.22 * tScore + 0.23 * eScore + 0.18 * fScore + 0.12 * qScore + tasteBias + eps - alreadySeen
+  )
+}
+
+// Reorder only a sliding window of unseen cards. Keep the server's topic and region
+// mix while avoiding runs of the same creator. Reserve occasional discovery slots.
+export function diversifyFeed(items, { seed = 'feed', seen = new Set(), previous = [], weights } = {}) {
+  const pool = items.map((item, index) => ({
+    item,
+    index,
+    interest: weights ? interestScore(item, weights) : 0,
+  }))
+  const selected = []
+  const history = previous.slice(-4)
+  for (let pos = 0; pos < Math.min(items.length, 160); pos++) {
+    const discovery = (previous.length + pos) % 7 === 6
+    const last = history.at(-1)
+    let bestIndex = 0
+    let bestValue = -Infinity
+    for (let k = 0; k < Math.min(pool.length, discovery ? 20 : 10); k++) {
+      const { item, index, interest } = pool[k]
+      let score = (pos - index) * 0.035 + interest
+      if (seen.has(item.id)) score -= 1.1
+      if (last?.author && last.author === item.author) score -= 0.3
+      if (last?.templateId && last.templateId === item.templateId) score -= 0.34
+      if (last?.source && last.source === item.source) score -= 0.085
+      if (last?.mood && last.mood === item.mood) score -= 0.07
+      if (discovery) {
+        score += deterministicJitter(seed, item.id) * 0.42
+        if (!history.some((h) => h.source === item.source)) score += 0.24
+        if (!history.some((h) => h.mood === item.mood)) score += 0.14
+      }
+      if (score > bestValue) {
+        bestIndex = k
+        bestValue = score
+      }
+    }
+    const chosen = pool.splice(bestIndex, 1)[0].item
+    selected.push(chosen)
+    history.push(chosen)
+    if (history.length > 4) history.shift()
+  }
+  return selected.concat(pool.map((p) => p.item))
 }
 
 function fastSimilarity(a, b) {
+  if (a.author && a.author === b.author) return 0.84
+  if (a.source && a.source === b.source && a.mood && a.mood === b.mood) return 0.7
   if (a.templateId && b.templateId && a.templateId === b.templateId) return 1.0
   if (a.dHash && b.dHash && hammingDistance(a.dHash, b.dHash) <= 6) return 0.72
   const tagsA = a.tagSet
@@ -215,12 +327,15 @@ export function mmrRerank(scoredItems, alpha = 0.78, limit = scoredItems.length)
   const entries = scoredItems
     .slice()
     .sort((a, b) => b._score - a._score)
-    .map(item => ({
+    .map((item) => ({
       item,
       score: alpha * item._score,
       templateId: item.templateId || '',
+      author: item.author,
+      source: item.source,
+      mood: item.mood,
       dHash: item.dHash || '',
-      tagSet: new Set((item.tags || []).map(t => String(t).toLowerCase())),
+      tagSet: new Set((item.tags || []).map((t) => String(t).toLowerCase())),
       maxSim: 0,
       used: false,
     }))

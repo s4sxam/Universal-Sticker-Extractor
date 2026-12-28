@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "NODE_ENV=production node server.ts",
+    "start": "node scripts/start.mjs",
+    "sync:library": "node scripts/sync-library.mjs",
     "build": "vite build && node scripts/prerender.mjs && node scripts/worker.mjs",
     "preview": "vite preview",
     "standalone": "node scripts/standalone.mjs",
@@ -42,6 +43,7 @@
     "@types/express": "^5.0.6",
     "canvas-confetti": "^1.9.4",
     "cmdk": "^1.1.1",
+    "compression": "1.8.2",
     "dexie": "4.4.7",
     "eslint": "^10.17.0",
     "express": "^5.3.0",

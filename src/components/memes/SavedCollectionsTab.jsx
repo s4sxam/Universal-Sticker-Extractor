@@ -180,7 +180,8 @@ export default function SavedCollectionsTab({ notify }) {
   async function resolveItemBlob(item) {
     if (item.previewBlob instanceof Blob) return item.previewBlob
     if (item.videoUrl) {
-      const response = await fetch(item.videoUrl)
+      if (item.sourceOnly) throw new Error('Use the provider page for this clip.')
+      const response = await fetch(item.proxyVideoUrl || item.videoUrl)
       if (!response.ok) throw new Error('Video is unavailable.')
       return response.blob()
     }
@@ -224,7 +225,12 @@ export default function SavedCollectionsTab({ notify }) {
       const zip = new JSZip()
       let added = 0
       const used = new Set()
+      const links = []
       for (const item of filteredItems) {
+        if (item.sourceOnly && item.postUrl) {
+          links.push(item.title + '\n' + item.postUrl)
+          continue
+        }
         try {
           const blob = await resolveItemBlob(item)
           const ext = blob.type.startsWith('video/') ? 'mp4' : blob.type.includes('webp') ? 'webp' : blob.type.includes('jpeg') ? 'jpg' : 'png'
@@ -240,11 +246,12 @@ export default function SavedCollectionsTab({ notify }) {
           // Skip unreachable remote images while keeping local ones
         }
       }
-      if (!added) throw new Error('Could not fetch images for export.')
+      if (links.length) zip.file('Source links.txt', links.join('\n\n'))
+      if (!added && !links.length) throw new Error('Could not fetch media for export.')
       const zipBlob = await zip.generateAsync({ type: 'blob' })
       saveFile(zipBlob, 'universal-stickers.zip')
       celebrateStickers()
-      notify?.(`Exported ${added} saved ${added === 1 ? 'meme' : 'memes'} as ZIP.`)
+      notify?.(`Exported ${added} media files and ${links.length} source links.`)
     } catch (err) {
       notify?.(err?.message || 'Could not export board.', true)
     } finally {

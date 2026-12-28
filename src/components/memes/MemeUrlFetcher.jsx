@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Bookmark, Check, Copy, Download, FolderArchive, Link2, LoaderCircle, Share2, Sparkles,
 } from 'lucide-react'
+import ClipPlayer from './ClipPlayer'
 import Panel from '../dialogs/Panel'
 import { convertImage } from '../../services/imageOps'
 import { canCopyPng, copyPng } from '../../services/shareOps'
@@ -281,7 +282,7 @@ export default function MemeUrlFetcher({
               <>
                 <div className="url-preview-stage checker-bg">
                   {isVideo ? (
-                    <video src={result.previewUrl} controls loop muted playsInline />
+                    <ClipPlayer key={result.previewUrl} src={result.previewUrl} title="Fetched meme preview" autoPlay={false} />
                   ) : (
                     <img src={result.previewUrl} alt="Fetched meme preview" />
                   )}

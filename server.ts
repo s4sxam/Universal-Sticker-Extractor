@@ -1,9 +1,10 @@
 import express, { type Request, type Response } from 'express'
+import compression from 'compression'
 import fs from 'node:fs'
 import path from 'node:path'
-import { listMemes, proxyMemeImage, warmMemeCache } from './server/meme-api.js'
-import { listVideoMemes, proxyMemeVideo, warmVideoMemeCache } from './server/video-meme-api.js'
-import { listSoundFx, proxySoundFxAudio, warmSoundFxCache } from './server/sound-fx-api.js'
+import { listMemes, proxyMemeImage } from './server/meme-api.js'
+import { listVideoMemes, proxyMemeVideo } from './server/video-meme-api.js'
+import { listSoundFx, proxySoundFxAudio } from './server/sound-fx-api.js'
 import { handleFetchMeme } from './server/url-fetcher.js'
 
 const PORT = Number(process.env.PORT) || 3000
@@ -12,6 +13,20 @@ const IS_PROD = process.env.NODE_ENV === 'production'
 async function startServer() {
   const app = express()
   app.disable('x-powered-by')
+  // Compress text and the feed. Leave byte range and binary media responses intact.
+  app.use(compression({
+    level: 5,
+    threshold: 768,
+    filter: (req: Request, res: Response) =>
+      !req.headers.range && !/^\/api\/(?:meme-image|meme-video|sound-fx-audio|fetch-meme)\b/.test(req.path) &&
+      compression.filter(req, res),
+  }))
+  if (IS_PROD) app.use('/assets', express.static(path.resolve('dist/assets'), {
+    immutable: true, maxAge: '1y', index: false,
+    setHeaders(res, file) {
+      if (!/-[\w-]{8,}\.(js|css|woff2?|webp|png|svg)$/.test(file)) res.setHeader('Cache-Control', 'public, max-age=3600')
+    },
+  }))
   app.use('/api/fetch-meme', express.json({ limit: '16kb' }))
   app.use('/api/memes', express.json({ limit: '128kb' }))
   app.use('/api/video-memes', express.json({ limit: '128kb' }))
@@ -50,9 +65,6 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`)
-    warmMemeCache()
-    warmVideoMemeCache()
-    warmSoundFxCache()
   })
 }
 

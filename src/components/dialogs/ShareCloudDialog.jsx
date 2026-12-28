@@ -1,3 +1,4 @@
+import ClipPlayer from '../memes/ClipPlayer'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Check, Copy, ExternalLink, Globe, LoaderCircle, Lock, Share2 } from 'lucide-react'
@@ -110,7 +111,7 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
       {previewSrc && (
         <div className="inspect-preview checker">
           {item?.type === 'video' && !shared ? (
-            <video src={previewSrc} controls muted playsInline autoPlay loop />
+            <ClipPlayer key={previewSrc} src={previewSrc} title={title || 'Video preview'} />
           ) : (
             <img src={previewSrc} alt={title || 'Sticker preview'} />
           )}

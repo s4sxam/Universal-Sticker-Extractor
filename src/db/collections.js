@@ -66,6 +66,10 @@ export async function saveMemeToCollection(collectionId, meme, previewBlob = nul
     title: String(meme.title || 'Saved meme').slice(0, 100),
     sourceUrl: meme.proxyUrl || meme.imageUrl || '',
     videoUrl: meme.videoUrl || '',
+    proxyVideoUrl: meme.proxyVideoUrl || '',
+    embed: meme.embed || '',
+    source: meme.source || '',
+    sourceOnly: Boolean(meme.sourceOnly),
     postUrl: meme.postUrl || '',
     previewBlob: previewBlob || null,
     region: meme.region || 'global',
@@ -77,6 +81,12 @@ export async function saveMemeToCollection(collectionId, meme, previewBlob = nul
   await db.savedMemes.put(record)
   await db.memeCollections.update(targetCol, { updatedAt: now })
   return record
+}
+
+// Read the keys alone so opening Clips never deserializes saved image blobs.
+export async function listSavedMemeIds() {
+  const keys = await getDb().savedMemes.toCollection().primaryKeys()
+  return new Set(keys.map(key => key.slice(key.indexOf('::') + 2)))
 }
 
 export async function listSavedMemes(collectionId) {

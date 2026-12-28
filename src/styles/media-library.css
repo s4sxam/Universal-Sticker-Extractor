@@ -1,0 +1,321 @@
+/* Scope to Discover so saved boards and Studio keep their existing layout. */
+.feed-offline {
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.feed-offline button {
+  color: var(--accent);
+  padding: 5px 8px;
+  font-weight: 650;
+}
+.library-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0 22px;
+}
+.library-filter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 40px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.library-filter svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+.library-filter select {
+  box-sizing: border-box;
+  min-height: 40px;
+  min-width: 0;
+  width: 100%;
+  font-size: 0.9rem;
+  font-weight: 640;
+  padding: 0 12px 0 36px;
+  margin-right: 8px;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.library-filter option {
+  color: var(--text);
+  background: var(--surface);
+}
+.library-filter:focus-within,
+.library-filter.selected {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.library-filter.selected select,
+.clear-library {
+  color: var(--accent);
+}
+.clear-library {
+  font-size: 0.86rem;
+  min-height: 38px;
+  padding-inline: 4px;
+}
+/* If the footer becomes the scroll anchor, appending a page jumps past the new rows. */
+html:has(.discover .discover-grid),
+html:has(.discover .sfx-grid) {
+  overflow-anchor: none;
+}
+.discover .discover-grid .meme-feed-grid {
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: var(--feed-gap);
+  padding-bottom: var(--feed-gap);
+}
+.discover .discover-grid .meme-v3-body {
+  height: var(--body-size);
+  flex: none;
+  min-width: 0;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  gap: 3px;
+}
+.discover .discover-grid .meme-v3-card {
+  contain: layout paint;
+}
+.discover .discover-grid .meme-v3-title {
+  font-size: 0.96rem;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.32;
+  min-height: 1.32em;
+  text-align: start;
+}
+.discover .discover-grid .meme-v3-actions {
+  margin-top: 0;
+  padding-top: 0;
+  flex-shrink: 0;
+}
+.discover .discover-grid .shared-card-stats {
+  white-space: nowrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  display: flex;
+  overflow: hidden;
+  margin: 0;
+  min-height: 20px;
+}
+.discover .shared-card-stats > * {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.discover .shared-card-stats > :first-child {
+  flex-shrink: 0;
+}
+.card-mood {
+  color: var(--accent);
+}
+.media-credit {
+  color: var(--muted);
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 0.78rem;
+}
+.media-credit:hover,
+.media-credit:focus-visible {
+  text-decoration: underline;
+  color: var(--accent);
+}
+.viewer-embed {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  min-width: 0;
+  min-height: 0;
+}
+.viewer-shell .viewer-source {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  color: white;
+  background: #ffffff10;
+  align-items: center;
+  justify-content: center;
+  font-weight: 650;
+  padding: 0 14px;
+  gap: 8px;
+  border-radius: 14px;
+}
+.viewer-shell .viewer-source:hover {
+  background: #ffffff25;
+}
+.discover .sfx-dl-btn:hover {
+  color: var(--accent);
+}
+.sfx-grid .sfx-card {
+  content-visibility: auto;
+  min-height: 122px;
+  contain-intrinsic-size: auto 92px;
+}
+.sfx-grid .sfx-title {
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.sfx-grid .sfx-meta {
+  display: block;
+}
+.sfx-grid .sfx-body {
+  gap: 3px;
+}
+.discover .shared-controls .shared-tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+/* Leave the lower right corner clear for card actions and the back-to-top button. */
+@media (max-width: 1450px) {
+  body:has(.discover .library-filters) .mascot-wrap {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .library-filters {
+    gap: 7px;
+    margin: 12px 0 16px;
+  }
+  .library-filter {
+    flex: 1;
+  }
+  .library-filter:first-child {
+    flex-grow: 1.5;
+  }
+  .library-filter svg {
+    display: none;
+  }
+  .library-filter select {
+    font-size: 0.82rem;
+    padding: 0 0 0 8px;
+    margin-right: 3px;
+  }
+  .library-filters .clear-library {
+    flex-basis: 100%;
+    text-align: left;
+    min-height: 26px;
+  }
+  .discover .discover-grid .meme-v3-body {
+    padding: 7px 8px 4px;
+  }
+  .discover .discover-grid .meme-v3-title {
+    font-size: 0.9rem;
+  }
+  .discover .discover-grid .shared-card-stats {
+    font-size: 0.76rem;
+    gap: 6px;
+  }
+  .discover .discover-grid .meme-v3-actions button {
+    min-height: 36px;
+  }
+  .discover .discover-grid .meme-v3-actions svg {
+    width: 17px;
+    height: 17px;
+  }
+  .viewer-shell .viewer-source span {
+    display: none;
+  }
+  .viewer-shell .viewer-source {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 485px) {
+  .library-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .library-filter:first-child {
+    grid-column: 1 / -1;
+  }
+  .library-filter svg {
+    display: block;
+  }
+  .library-filter select {
+    padding-left: 34px;
+    font-size: 0.88rem;
+  }
+  .discover .discover-grid .shared-card-stats .card-mood {
+    display: none;
+  }
+  .discover .shared-controls > .shared-tabs {
+    gap: 16px;
+  }
+  .discover .shared-controls .shared-tabs button {
+    font-size: 0.84rem;
+    gap: 4px;
+  }
+  .discover .shared-controls .shared-tabs button:nth-child(-n + 4) > svg {
+    display: none;
+  }
+  .discover .discover-grid .clip-tag {
+    bottom: 7px;
+    right: 7px;
+    font-size: 0.73rem;
+  }
+  .discover .discover-grid .meme-dismiss-btn {
+    width: 30px;
+    height: 30px;
+  }
+}
+/* The mixed feed keeps its stable row heights. Clips use the full tile. */
+.discover .discover-grid .clip-tile .meme-v3-media {
+  aspect-ratio: auto;
+  height: auto;
+  padding-top: calc(100% + var(--body-size));
+}
+.discover .discover-grid .clip-tile .tile-ambient {
+  filter: blur(16px) brightness(0.6);
+  transform: scale(1.25);
+  opacity: 1;
+  object-fit: cover;
+}
+.discover .discover-grid .clip-tile .clip-tag {
+  inset: 10px auto auto 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  backdrop-filter: blur(6px);
+  background: #13131480;
+  padding: 0;
+  justify-content: center;
+}
+.discover .discover-grid .clip-tile .meme-v3-body {
+  position: absolute;
+  inset: auto 0 0;
+  background: linear-gradient(transparent, #070708b3 24%, #070708f5);
+  color: #fff;
+  pointer-events: none;
+}
+.discover .discover-grid .clip-tile :is(.meme-v3-title, .meme-v3-actions, .media-credit) {
+  pointer-events: auto;
+}
+.discover .discover-grid .clip-tile :is(.shared-card-stats, .media-credit) {
+  color: #eee;
+}
+.discover .discover-grid .clip-tile .meme-v3-actions button:not(.is-liked) {
+  color: #fff;
+}
+.discover .discover-grid .clip-tile .meme-v3-actions button:hover {
+  background: #fff2;
+}

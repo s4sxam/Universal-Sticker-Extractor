@@ -1,0 +1,290 @@
+/* Controls stay inside the media stage, including native fullscreen. */
+.clip-player {
+  --clip-accent: #ffcf48;
+  position: relative;
+  isolation: isolate;
+  container: clip / inline-size;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: #fff;
+  background: #070709;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.clip-player:focus-visible {
+  outline: 2px solid var(--clip-accent);
+  outline-offset: -2px;
+}
+.clip-player:is(:fullscreen, .is-expanded) {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  border-radius: 0;
+}
+.meme-viewer:has(.clip-player.is-expanded) {
+  width: 100vw;
+  height: 100dvh;
+  border-radius: 0;
+  border: none;
+}
+.clip-player video,
+.viewer-stage .clip-player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  max-height: none;
+  border-radius: 0;
+}
+:is(.url-preview-stage, .inspect-preview) .clip-player:not(:fullscreen, .is-expanded) {
+  height: min(320px, 50dvh);
+  border-radius: 12px;
+}
+.clip-player button,
+.clip-player select {
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 40px;
+  min-width: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.clip-player button:hover,
+.clip-player select:hover {
+  background: #ffffff23;
+}
+.clip-player button:focus-visible,
+.clip-player input:focus-visible,
+.clip-player select:focus-visible {
+  outline: 2px solid var(--clip-accent);
+  outline-offset: 1px;
+}
+.clip-player button.clip-surface,
+.clip-player button.clip-surface:hover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border-radius: 0;
+}
+.clip-player .clip-main,
+.clip-player .clip-wait {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: var(--clip-accent);
+  color: #16140c;
+  box-shadow: 0 8px 32px #0007;
+  display: grid;
+  place-items: center;
+}
+.clip-player .clip-main svg,
+.clip-player .clip-wait svg {
+  width: 29px;
+  height: 29px;
+}
+.clip-player .clip-wait {
+  color: var(--clip-accent);
+  background: #101114c9;
+  animation: clip-wait 0.2s ease-out 0.3s backwards;
+}
+@keyframes clip-wait {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.clip-panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 40px 18px 14px;
+  background: linear-gradient(transparent, #070709aa 34%, #070709ed);
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.clip-panel > * {
+  pointer-events: auto;
+}
+.clip-player:fullscreen .clip-panel,
+.clip-player.is-expanded .clip-panel {
+  padding-bottom: max(env(safe-area-inset-bottom), 16px);
+  padding-left: max(env(safe-area-inset-left), 16px);
+  padding-right: max(env(safe-area-inset-right), 16px);
+}
+.clip-player.is-idle:not(.clip-inline) .clip-panel:not(:focus-within, :hover) {
+  opacity: 0;
+}
+.clip-player.is-idle:not(.clip-inline) .clip-panel:not(:focus-within, :hover) > * {
+  pointer-events: none;
+}
+.clip-player .clip-track {
+  --rail: linear-gradient(
+    to right,
+    var(--clip-accent) 0 var(--played),
+    #ffffffa8 var(--played) var(--buffered),
+    #ffffff47 var(--buffered) 100%
+  );
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  background: transparent;
+  width: 100%;
+  height: 26px;
+  margin: 0 0 2px;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+.clip-track::-webkit-slider-runnable-track {
+  background: var(--rail);
+  height: 5px;
+  border-radius: 8px;
+}
+.clip-track::-moz-range-track {
+  background: var(--rail);
+  height: 5px;
+  border-radius: 8px;
+}
+.clip-track::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  margin-top: -5px;
+  width: 15px;
+  height: 15px;
+  background: var(--clip-accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px #ffcf482b;
+}
+.clip-track::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border: none;
+  border-radius: 50%;
+  background: var(--clip-accent);
+}
+.clip-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.clip-controls svg {
+  width: 19px;
+  height: 19px;
+}
+.clip-controls .clip-play,
+.clip-controls .clip-play:hover {
+  background: var(--clip-accent);
+  color: #15140c;
+}
+.clip-volume {
+  width: 76px;
+  margin: 0 6px 0 -4px;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--clip-accent);
+}
+.clip-controls .clip-loop[aria-pressed='true'] {
+  color: var(--clip-accent);
+  background: #ffcf4817;
+}
+.clip-controls select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 54px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  text-align-last: center;
+  background: #ffffff14;
+}
+.clip-controls option {
+  color: #fff;
+  background: #151519;
+}
+.clip-time {
+  margin-inline: 4px auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 650;
+}
+.clip-time span {
+  color: #ffffffbf;
+  font-weight: 500;
+}
+.clip-failure {
+  height: 100%;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-content: center;
+}
+.clip-failure a {
+  color: var(--clip-accent);
+}
+.clip-failure button {
+  background: #ffffff21;
+  gap: 6px;
+  padding: 0 12px;
+}
+@container clip (max-width:540px) {
+  .clip-panel {
+    padding: 24px 10px 10px;
+  }
+  .clip-controls {
+    gap: 2px;
+  }
+  .clip-controls .clip-volume {
+    display: none;
+  }
+  .clip-controls .clip-time {
+    font-size: 13px;
+  }
+  .clip-controls select {
+    min-width: 48px;
+    font-size: 13px;
+  }
+  .clip-player .clip-main,
+  .clip-player .clip-wait {
+    width: 56px;
+    height: 56px;
+  }
+}
+@container clip (max-width:330px) {
+  .clip-controls button,
+  .clip-controls select {
+    min-width: 34px;
+    min-height: 36px;
+  }
+  .clip-controls .clip-time {
+    font-size: 12px;
+    margin-left: 0;
+  }
+  .clip-controls .clip-loop {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .clip-panel,
+  .clip-player .clip-wait {
+    transition: none;
+    animation: none;
+  }
+}

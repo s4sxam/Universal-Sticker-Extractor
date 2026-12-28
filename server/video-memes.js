@@ -1,6 +1,3 @@
-// Local prototype clips removed; live MP4 video memes are served from /api/video-memes.
-export const videoMemes = []
-
 export function redditVideo(post) {
   if (!post || post.over_18 || post.spoiler || post.stickied || post.removed_by_category) return null
   const media = post.secure_media?.reddit_video || post.media?.reddit_video

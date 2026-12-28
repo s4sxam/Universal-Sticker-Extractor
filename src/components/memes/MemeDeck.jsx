@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, Download, RotateCcw, Sparkles, X } from 'lucide-react'
+import { Bookmark, Download, ExternalLink, RotateCcw, Sparkles, X } from 'lucide-react'
 import { isFxEnabled } from '../../fx/flags'
 import { useMotionPrefs } from '../../fx/useMotionPrefs'
 import { playClack, playPop } from '../../fx/sound'
@@ -237,8 +237,8 @@ export default function MemeDeck({
           <Bookmark size={16} /> Save
         </button>
         {onDownload && (
-          <button type="button" className="secondary" onClick={() => onDownload(top)} aria-label="Download meme">
-            <Download size={16} />
+          <button type="button" className="secondary" onClick={() => onDownload(top)} aria-label={top.sourceOnly?'Open source':'Download meme'}>
+            {top.sourceOnly?<ExternalLink size={16}/>:<Download size={16} />}
           </button>
         )}
       </div>

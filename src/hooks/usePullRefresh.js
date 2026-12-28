@@ -11,7 +11,7 @@ export default function usePullRefresh(enabled, onRefresh) {
     let pull = 0
     const start = event => {
       if (window.scrollY > 0 || event.touches.length !== 1 ||
-        event.target.closest('dialog, [role="dialog"], .deck-card, input, textarea, video')) return
+        event.target.closest('dialog, [role="dialog"], .deck-card, .clip-stream, input, textarea, video')) return
       origin = event.touches[0]
     }
     const cancel = () => {
