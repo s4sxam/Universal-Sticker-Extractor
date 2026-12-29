@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { recordTasteEvent, TASTE_DELTAS } from '../../services/tasteProfile'
+import { recordEvent } from '../../services/feedEvents'
+import { WhyCard } from './FeedControls'
 import { LANGUAGES, moodName } from '../../data/library'
 import { Bookmark, Download, ExternalLink, EyeOff, Heart, Play, Share2, Sparkles } from 'lucide-react'
 
@@ -53,32 +54,34 @@ export default function MemeCard({
       typeof IntersectionObserver === 'undefined'
     )
       return
-    let entered
-    let timer
-    const record = (delta) => {
-      if (!document.hidden && !impressions.has(meme.id) && !document.querySelector('dialog[open]')) {
+    let visible=false,viewTimer,dwellTimer
+    const cancel=()=>{clearTimeout(viewTimer);clearTimeout(dwellTimer)}
+    function restart(){
+      cancel()
+      if(!visible||document.hidden||!document.hasFocus()||document.querySelector('dialog[open]'))return
+      viewTimer=setTimeout(()=>recordEvent(meme,'impression',meme.exposureId+':view',{visibleMs:1000}),1000)
+      if(!video)dwellTimer=setTimeout(()=>{
         impressions.add(meme.id)
-        recordTasteEvent(meme, delta)
-      }
-      observer.disconnect()
+        recordEvent(meme,'dwell',meme.exposureId+':dwell',{visibleMs:2400})
+      },2400)
     }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.intersectionRatio >= 0.6) {
-          entered = entry.time
-          timer = setTimeout(() => record(TASTE_DELTAS.impression), 2400)
-        } else if (entered !== undefined) {
-          clearTimeout(timer)
-          if (entry.time - entered < 400) record(TASTE_DELTAS.fastSkip)
-          entered = undefined
-        }
-      },
-      { threshold: 0.6 },
-    )
+    const observer=new IntersectionObserver(([entry])=>{
+      visible=entry.intersectionRatio>=.6
+      restart()
+    },{threshold:.6})
     observer.observe(img)
-    return () => {
-      clearTimeout(timer)
+    const cover=new MutationObserver(restart)
+    cover.observe(document.body,{attributes:true,subtree:true,attributeFilter:['open']})
+    window.addEventListener('focus',restart)
+    window.addEventListener('blur',cancel)
+    document.addEventListener('visibilitychange',restart)
+    return ()=>{
+      cancel()
+      cover.disconnect()
       observer.disconnect()
+      window.removeEventListener('focus',restart)
+      window.removeEventListener('blur',cancel)
+      document.removeEventListener('visibilitychange',restart)
     }
   }, [loaded, isNsfwLike, impressions, meme])
 
@@ -136,6 +139,7 @@ export default function MemeCard({
             </span>
           )}
         </button>
+        <WhyCard item={meme}/>
         {onDismiss && (
           <button
             type="button"
@@ -223,7 +227,7 @@ export default function MemeCard({
               <Sparkles size={17} />
             </button>
           )}
-          {onSave && (
+          {onSave && meme.permissions?.saveReference && (
             <button
               type="button"
               className="icon-only"

@@ -6,6 +6,7 @@ import { outputName } from '../services/renameOps'
 import { canEncodeWebp, compressToLimit, convertImage, withFrame } from '../services/imageOps'
 import { canRecordMp4, encodeAnimation } from '../services/videoOps'
 import { canCopyPng, copyPng } from '../services/shareOps'
+import { recordEvent } from '../services/feedEvents'
 import { saveFile } from '../services/sheetOps'
 import { downloadPrepared, formatSize } from '../utils/archive'
 import { toInstagramPng } from '../instagram/toInstagramPng'
@@ -46,7 +47,7 @@ async function renderFile(doc, format, scale, trim, matte, signal, progress) {
   return withFrame(blob, signal, (_, width, height) => ({ blob, width, height }))
 }
 
-export default function StudioExport({ doc, onClose, initialFormat = 'png' }) {
+export default function StudioExport({ doc, feedSource, onClose, initialFormat = 'png' }) {
   const [format, setFormat] = useState(initialFormat)
   const [trim, setTrim] = useState(false)
   const [scale, setScale] = useState(1)
@@ -147,7 +148,7 @@ export default function StudioExport({ doc, onClose, initialFormat = 'png' }) {
       <strong dir="auto">{file.name}</strong>
       <p>{result.width} × {result.height} px · {formatSize(file.size)}</p>
       <div className="panel-actions">
-        <button className="primary" disabled={!!busy} onClick={() => run(() => { saveFile(file, file.name); setStatus('Saved ' + file.name) })}>
+        <button className="primary" disabled={!!busy} onClick={() => run(() => { saveFile(file, file.name); if(feedSource?.permissions?.remix)recordEvent(feedSource,'remix',feedSource.exposureId+':export'); setStatus('Saved ' + file.name) })}>
           <Download size={16} />Download</button>
         <button className="secondary" disabled={!!busy} onClick={() => run(async signal => {
           await downloadPrepared([file], { signal, zip: true })

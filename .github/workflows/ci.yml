@@ -26,3 +26,30 @@ jobs:
           name: Universal-Sticker-Extractor-offline
           path: standalone/Universal-Sticker-Extractor.html
           if-no-files-found: error
+
+  feed-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: community_feed_test
+        ports:
+          - "127.0.0.1:5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U postgres -d community_feed_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run setup:feed
+      - run: node tests/db/smoke.mjs
+        env:
+          DISPOSABLE_FEED_DB: 'yes'
+          TEST_PG_PASSWORD: disposable-ci-only

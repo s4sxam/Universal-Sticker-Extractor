@@ -522,7 +522,7 @@ for (const [key, lang, sub, category = 'trending'] of [
   ['mlimg', 'ml', 'MalayalamMemes'],
   ['marimg', 'mr', 'MarathiMemes'],
   ['memes', 'en', 'memes'],
-  ['crimg', 'cricket', 'CricketShitpost', 'cricket'],
+  ['crimg', 'und', 'CricketShitpost', 'cricket'],
   ['games', 'en', 'gaming', 'gaming'],
   ['cats', 'en', 'catmemes', 'animals'],
   ['anime', 'en', 'Animemes', 'anime'],

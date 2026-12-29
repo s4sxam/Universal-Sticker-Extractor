@@ -27,7 +27,7 @@ async function fetchFeedApi(endpoint, options = {}, signal, errorLabel = 'feed')
   if (typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function') {
     signal = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(12000)])
   }
-  const usePost = Boolean(q || taste || seenIds.length || excludeIds.length || recentIds.length)
+  const usePost = Boolean(options.feedVersion || q || taste || seenIds.length || excludeIds.length || recentIds.length)
   let response
   if (usePost) {
     response = await fetch(endpoint, {
@@ -38,6 +38,10 @@ async function fetchFeedApi(endpoint, options = {}, signal, errorLabel = 'feed')
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
+        feedVersion: options.feedVersion,
+        picks: options.picks, requestId: options.requestId,
+        onboardingComplete: options.onboardingComplete, safeMode: options.safeMode,
+        blocked:options.blocked, muted:options.muted,
         category,
         language,
         mood,
@@ -85,9 +89,10 @@ async function fetchFeedApi(endpoint, options = {}, signal, errorLabel = 'feed')
       headers: { Accept: 'application/json' },
     })
   }
-  if (!response.ok) throw new Error(`Could not load ${errorLabel} right now.`)
+  if (!response.ok) throw Object.assign(new Error(response.status===410 ? 'Feed expired. Refresh for new picks.' : 'Could not load '+errorLabel+' right now.'),{status:response.status})
   const data = await response.json()
   return {
+    version:data.version, terminalReason:data.terminalReason,
     items: Array.isArray(data?.items) ? (compact ? data.items.map(present) : data.items) : [],
     nextCursor: data?.nextCursor || null,
     hasMore: Boolean(data?.hasMore),

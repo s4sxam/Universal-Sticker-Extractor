@@ -1,3 +1,4 @@
+import { scopeKey } from './feedVisit.js'
 export const REGIONS = Object.freeze([
   { id: 'global', label: 'Global / International', short: 'Global', code: 'INTL', accent: '#73bcff', description: 'Internet classics, Reddit trends, coding, gaming' },
   { id: 'in', label: 'India', short: 'India', code: 'IN', accent: '#ffcf48', description: 'Bollywood, Desi daily life, cricket & regional cinema', expandable: true },
@@ -10,7 +11,6 @@ export const REGIONS = Object.freeze([
 
 export const INDIA_SUB_LANGUAGES = Object.freeze([
   { id: 'hi', label: 'Hindi / Hinglish', desc: 'Hera Pheri, Mirzapur, Panchayat, Desi life' },
-  { id: 'cricket', label: 'Cricket & Sports', desc: 'IPL, World Cup, viral fan reactions' },
   { id: 'ta', label: 'Tamil', desc: 'Kollywood, Vadivelu, Santhanam, Yogi Babu' },
   { id: 'te', label: 'Telugu', desc: 'Tollywood, Brahmanandam classics' },
   { id: 'ml', label: 'Malayalam', desc: 'Mollywood, Salim Kumar, Suraj classics' },
@@ -75,6 +75,7 @@ export function normalizeMemePrefs(raw) {
   const topics = Array.isArray(raw.topics)
     ? [...new Set(raw.topics.filter(t => typeof t === 'string' && HUMOR_TOPICS.includes(t)))]
     : [...DEFAULT_MEME_PREFS.topics]
+  if (raw.languages?.includes?.('cricket') && !topics.includes('cricket')) topics.push('cricket')
   const intlRatio = Number.isFinite(Number(raw.intlRatio))
     ? Math.max(0, Math.min(1, Number(raw.intlRatio)))
     : DEFAULT_MEME_PREFS.intlRatio
@@ -98,7 +99,7 @@ export function normalizeMemePrefs(raw) {
 export function loadMemePrefs() {
   if (typeof localStorage === 'undefined') return { ...DEFAULT_MEME_PREFS }
   try {
-    const raw = localStorage.getItem(PREFS_KEY)
+    const raw = localStorage.getItem(scopeKey(PREFS_KEY)) || (scopeKey('x').endsWith(':guest:x') && localStorage.getItem(PREFS_KEY))
     if (!raw) return { ...DEFAULT_MEME_PREFS }
     return normalizeMemePrefs(JSON.parse(raw))
   } catch {
@@ -110,7 +111,7 @@ export function saveMemePrefs(prefs) {
   const normalized = normalizeMemePrefs({ ...prefs, updatedAt: Date.now() })
   if (typeof localStorage !== 'undefined') {
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(normalized))
+      localStorage.setItem(scopeKey(PREFS_KEY), JSON.stringify(normalized))
     } catch { /* Private browsing */ }
   }
   return normalized
@@ -118,7 +119,7 @@ export function saveMemePrefs(prefs) {
 
 export function resetMemePrefs() {
   if (typeof localStorage !== 'undefined') {
-    try { localStorage.removeItem(PREFS_KEY) } catch { /* ignore */ }
+    try { localStorage.removeItem(scopeKey(PREFS_KEY)) } catch { /* ignore */ }
   }
   return { ...DEFAULT_MEME_PREFS }
 }

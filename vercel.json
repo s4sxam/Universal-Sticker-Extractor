@@ -5,6 +5,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
+  "functions": {"api/feed-asset.js":{"includeFiles":"server/library/pack/**"}},
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api/:path*" },
     { "source": "/share/:shareId", "destination": "/share.html" },
@@ -26,7 +27,7 @@
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
         {
           "key": "Content-Security-Policy-Report-Only",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-+fXFYtVzV1BuQ9Ifd8sVIHhtbxIhpCGsm9CrkSyZpcI=' https://apis.google.com https://accounts.google.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://*.googleusercontent.com https://*.thumbs.redditmedia.com https://i.redd.it https://i.imgflip.com https://preview.redd.it https://external-preview.redd.it https://api.memegen.link https://i.ytimg.com https://i.vimeocdn.com https://banglameme.com https://sfx.soupup.ai https://memedesh.com https://images.teluguadda.co.in https://indianmemetemplates.com; media-src 'self' blob: https://indianmemetemplates.com https://v.redd.it https://media.banglameme.com https://sfx.soupup.ai https://www.myinstants.com; font-src 'self' data:; connect-src 'self' blob: https://*.supabase.co https://v.redd.it https://*.googleapis.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-+fXFYtVzV1BuQ9Ifd8sVIHhtbxIhpCGsm9CrkSyZpcI=' https://apis.google.com https://accounts.google.com; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' https://static.klipy.com https://static1.klipy.com https://static2.klipy.com blob: data: https://*.googleusercontent.com https://*.thumbs.redditmedia.com https://i.redd.it https://i.imgflip.com https://preview.redd.it https://external-preview.redd.it https://api.memegen.link https://i.ytimg.com https://i.vimeocdn.com https://banglameme.com https://sfx.soupup.ai https://memedesh.com https://images.teluguadda.co.in https://indianmemetemplates.com; media-src 'self' https://static.klipy.com https://static1.klipy.com https://static2.klipy.com https://cdn.freesound.org blob: https://indianmemetemplates.com https://v.redd.it https://media.banglameme.com https://sfx.soupup.ai https://www.myinstants.com; font-src 'self' data:; connect-src 'self' https://api.klipy.com blob: https://*.supabase.co https://v.redd.it https://*.googleapis.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src 'self' https://player.vimeo.com https://www.youtube-nocookie.com https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         }
       ]
     }

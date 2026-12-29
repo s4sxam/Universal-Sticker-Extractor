@@ -29,7 +29,7 @@ function SavedItemCard({ item, onRemove, onOpenStudio, busy }) {
       setPreviewUrl(url)
       return () => URL.revokeObjectURL(url)
     }
-    setPreviewUrl(item.sourceUrl || '')
+    setPreviewUrl(item.permissions?.preview ? item.sourceUrl : '')
   }, [item.previewBlob, item.sourceUrl])
 
   return (
@@ -177,7 +177,14 @@ export default function SavedCollectionsTab({ notify }) {
     }
   }
 
-  async function resolveItemBlob(item) {
+  async function resolveItemBlob(item, action='download') {
+    if(item.permissions){
+      if(!item.permissions[action] || !item.downloadUrl)throw Error('This action is unavailable.')
+      const response=await fetch(item.downloadUrl.replace('action=download','action='+action))
+      if(!response.ok)throw Error('This saved reference is unavailable.')
+      return response.blob()
+    }
+    if(!item.previewBlob)throw Error('This source is no longer available.')
     if (item.previewBlob instanceof Blob) return item.previewBlob
     if (item.videoUrl) {
       if (item.sourceOnly) throw new Error('Use the provider page for this clip.')
@@ -196,7 +203,7 @@ export default function SavedCollectionsTab({ notify }) {
   async function handleOpenStudio(item) {
     setBusy(true)
     try {
-      const blob = await resolveItemBlob(item)
+      const blob = await resolveItemBlob(item,'remix')
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result || ''))
@@ -227,7 +234,7 @@ export default function SavedCollectionsTab({ notify }) {
       const used = new Set()
       const links = []
       for (const item of filteredItems) {
-        if (item.sourceOnly && item.postUrl) {
+        if (item.sourceOnly && item.permissions?.shareLink && item.postUrl) {
           links.push(item.title + '\n' + item.postUrl)
           continue
         }

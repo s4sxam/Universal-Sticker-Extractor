@@ -1,3 +1,5 @@
+import { knownFeature, topicId } from './feedFeatures.js'
+import { readSetting, writeSetting, visit, scopeKey, resetLearning, active, controls } from './feedVisit.js'
 import { hammingDistance } from './dhash.js'
 
 export const TASTE_STORAGE_KEY = 'sticker-taste-profile'
@@ -99,55 +101,34 @@ export function addHiddenMemeId(profile, memeId, now = Date.now()) {
   }
 }
 
-export function loadTasteProfile() {
-  if (typeof localStorage === 'undefined') return createEmptyTasteProfile()
-  try {
-    const raw = localStorage.getItem(TASTE_STORAGE_KEY)
-    if (!raw) return createEmptyTasteProfile()
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return createEmptyTasteProfile()
-    return {
-      session: parsed.session && typeof parsed.session === 'object' ? parsed.session : {},
-      seenIds: Array.isArray(parsed.seenIds) ? parsed.seenIds.slice(-80) : [],
-      weights: parsed.weights && typeof parsed.weights === 'object' ? parsed.weights : {},
-      hiddenIds: Array.isArray(parsed.hiddenIds) ? parsed.hiddenIds : [],
-      updatedAt: Number(parsed.updatedAt) || Date.now(),
+export function migrateProfile(old,now=Date.now()) {
+  if(!old || !old.updatedAt || old.updatedAt<now-90*86400000)return createEmptyTasteProfile(now)
+  if(old.version===2)return old
+  function convert(obj) {
+    const values={}
+    for(const [tag,n] of Object.entries(obj||{})){
+      const key=knownFeature(tag)?tag:topicId(tag)?'topic.'+topicId(tag):''
+      if(key && Number.isFinite(n))values[key]=clamp((values[key]||0)+n,-10,20)
     }
-  } catch {
-    return createEmptyTasteProfile()
+    return values
   }
+  return {...createEmptyTasteProfile(old.updatedAt),version:2,session:convert(old.session),weights:convert(old.weights)}
 }
-
+export function loadTasteProfile() {
+  const v=visit()
+  if(!v.personalized || !active(v))return createEmptyTasteProfile()
+  const old=readSetting(scopeKey('profile')) || (v.viewer==='guest' && readSetting(TASTE_STORAGE_KEY))
+  const profile=migrateProfile(old)
+  if(old && old.version!==2)saveTasteProfile(profile)
+  return {...profile,hiddenIds:controls().hidden}
+}
 export function saveTasteProfile(profile) {
-  if (typeof localStorage === 'undefined') return profile
-  try {
-    localStorage.setItem(TASTE_STORAGE_KEY, JSON.stringify(profile))
-  } catch {
-    /* Private browsing */
-  }
+  if(visit().personalized && active(visit()))writeSetting(scopeKey('profile'),{...profile,hiddenIds:[]})
   return profile
 }
-
 export function resetTasteProfile() {
-  const empty = createEmptyTasteProfile()
-  if (typeof localStorage !== 'undefined') {
-    try {
-      localStorage.removeItem(TASTE_STORAGE_KEY)
-    } catch {
-      /* ignore */
-    }
-  }
-  return empty
-}
-
-export function recordTasteEvent(item, actionDelta, dismissId = null) {
-  if (!item) return
-  const features = Array.isArray(item) ? item : interestFeatures(item)
-  let profile = updateTasteProfile(loadTasteProfile(), features, actionDelta)
-  const id = item.memeId || item.id
-  if (id) profile.seenIds = [...profile.seenIds.filter((old) => old !== id), id].slice(-80)
-  if (dismissId) profile = addHiddenMemeId(profile, dismissId)
-  return saveTasteProfile(profile)
+  resetLearning()
+  return createEmptyTasteProfile()
 }
 
 export function combinedWeights(profile, now = Date.now()) {

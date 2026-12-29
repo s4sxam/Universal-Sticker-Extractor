@@ -1,3 +1,5 @@
+import { recordEvent } from '../services/feedEvents.js'
+import { visit,canonical } from '../services/feedVisit.js'
 import Dexie from 'dexie'
 
 let dbInstance
@@ -58,10 +60,12 @@ export async function saveMemeToCollection(collectionId, meme, previewBlob = nul
   await ensureDefaultCollection()
   const db = getDb()
   const now = Date.now()
+  if(meme.permissions && !meme.permissions.saveReference)throw Error('Unavailable')
   const targetCol = collectionId || DEFAULT_COLLECTION_ID
   const record = {
     id: `${targetCol}::${meme.id}`,
-    memeId: meme.id,
+    memeId: meme.id,canonicalId:canonical(meme),permissions:meme.permissions,downloadUrl:meme.downloadUrl,
+    mediaType:meme.mediaType,creatorId:meme.creatorId,mood:meme.mood,viewer:visit().viewer,
     collectionId: targetCol,
     title: String(meme.title || 'Saved meme').slice(0, 100),
     sourceUrl: meme.proxyUrl || meme.imageUrl || '',
@@ -78,9 +82,12 @@ export async function saveMemeToCollection(collectionId, meme, previewBlob = nul
     tags: Array.isArray(meme.tags) ? meme.tags.slice(0, 10) : [],
     savedAt: now,
   }
-  await db.savedMemes.put(record)
-  await db.memeCollections.update(targetCol, { updatedAt: now })
-  return record
+  return db.transaction('rw',db.savedMemes,db.memeCollections,async()=>{
+    const firstMembership=!(await db.savedMemes.filter(x=>canonical(x)===canonical(meme)).first())
+    await db.savedMemes.put(record)
+    await db.memeCollections.update(targetCol,{updatedAt:now})
+    return {...record,firstMembership}
+  })
 }
 
 // Read the keys alone so opening Clips never deserializes saved image blobs.
@@ -91,15 +98,20 @@ export async function listSavedMemeIds() {
 
 export async function listSavedMemes(collectionId) {
   const db = getDb()
-  if (collectionId) {
-    return db.savedMemes.where('collectionId').equals(collectionId).reverse().sortBy('savedAt')
-  }
-  return db.savedMemes.orderBy('savedAt').reverse().toArray()
+  const rows=collectionId ? await db.savedMemes.where('collectionId').equals(collectionId).reverse().sortBy('savedAt') :
+    await db.savedMemes.orderBy('savedAt').reverse().toArray()
+  return rows.map(x=>x.permissions || x.previewBlob ? x :
+    {...x,sourceUrl:'',videoUrl:'',proxyVideoUrl:'',postUrl:'',title:x.title+' (source unavailable)'})
 }
 
 export async function removeSavedMeme(id) {
   const db = getDb()
-  return db.savedMemes.delete(id)
+  const removed=await db.transaction('rw',db.savedMemes,async()=>{
+    const old=await db.savedMemes.get(id)
+    await db.savedMemes.delete(id)
+    if(old&&!(await db.savedMemes.filter(x=>canonical(x)===canonical(old)).first()))return old
+  })
+  if(removed?.viewer===visit().viewer)recordEvent(removed,'unsave')
 }
 
 export async function renameCollection(id, name) {
@@ -116,9 +128,13 @@ export async function deleteCollection(id) {
     throw new Error('The default Saved Favorites board cannot be deleted.')
   }
   const db = getDb()
-  await db.transaction('rw', db.memeCollections, db.savedMemes, async () => {
+  const removed=await db.transaction('rw', db.memeCollections, db.savedMemes, async () => {
+    const old=await db.savedMemes.where('collectionId').equals(id).toArray()
     await db.savedMemes.where('collectionId').equals(id).delete()
     await db.memeCollections.delete(id)
+    const kept=new Set((await db.savedMemes.toArray()).map(canonical))
+    return old.filter(x=>!kept.has(canonical(x)))
   })
+  for(const item of removed)if(item.viewer===visit().viewer)recordEvent(item,'unsave')
 }
 

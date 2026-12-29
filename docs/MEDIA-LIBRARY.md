@@ -1,77 +1,89 @@
-# Media library
+# Community feed
 
-Open [Community](http://localhost:3000/shared) in the running app. Choose Images, Clips or Sound FX. The language and mood travel with you between tabs. A topic applies to the current tab. The count beside a mood shows the number of indexed items before applying a search or personal hide list. A grey option has no matches for that tab and topic.
+## Start locally
 
-You can type a language name, a reaction, a title, or an indexed alias. Try `শাট আপ` in Bengali clips, `என்னடா` in Tamil sounds, or `పెద్ద స్కెచ్` in Telugu sounds. A search matches the available metadata. The app does not transcribe audio or read text inside pictures.
+Use Node 22.14 or later. In the extracted project run `npm ci`, then `npm start` to use the included production build. Open [Community](http://localhost:3000/shared). The media endpoints and byte ranges require the Node server or the bundled serverless handlers. Opening an HTML file directly will skip those endpoints.
 
-## Watching clips
+To edit, run `npm run dev`. To regenerate the included build, run `npm run build`. The build creates `dist`, prerenders the routes and builds the offline shell. The shell does not cache API responses. Media playback needs an available server.
 
-Open [Clips](http://localhost:3000/shared?tab=memes&media=video). Swipe up or down over the clip, scroll with the mouse wheel, or use the arrow buttons or keyboard. A single tap pauses or plays a direct video. Double-tap to like it. The right-hand buttons like, share, save, open the original or download an available file, and hide an item. Use the search button on smaller screens for more filters and preferences.
+The default feed has 52 captioned images, 52 short clips with posters and 48 generated sound effects. Images and clips include Bengali and English captions. The nonverbal effects have no spoken language. Clear a language filter if sounds are missing. Try the Bengali Clips filter or search for cricket.
 
-Direct videos start muted and loop. Only the active card plays audio or video. With Save-Data or reduced motion, tap Play to start. The seek bar is at the bottom. Fullscreen adds volume, speed and loop controls. Focus the player and use Space or K for play, M for mute, F for fullscreen, L for looping and the left and right arrows for seeking. A failed direct request tries the validated media proxy when available.
+## What changes on refresh
 
-An embedded post opens the provider's player on tap. YouTube and Vimeo keep their own controls. See [YouTube's embedded player requirements](https://developers.google.com/youtube/terms/required-minimum-functionality).
+- A fresh request uses a new ranking seed. With device personalization enabled, the last displayed opening for the same filters is excluded for a day. Qualified views are remembered for seven days. Searches keep their relevance order.
+- Scroll pages stay in the same chain. The feed avoids duplicate canonical IDs and offers earlier picks at the end when available. Tight filters can exhaust the collection. There is no unlimited source of unseen items.
+- Open a card's **Why this?** menu to see the selection reason, hide an item, report it or block its creator. History settings let you restore locally hidden items, opt in or reset your recommendations. Reports need a valid server-issued exposure. A failed report still hides the item on the device.
+- Browsing works without signing in. Preference storage and the adult personalization choice must both be on for durable device history. Guest history is separate from account history. Clearing the device profile does not delete a separately synced profile. Use **Reset account recommendations** or turn off account sync for that.
+- The ranking rules combine selected topics, language, region, recency, quality and interaction weights. Replays, seeks and muted sounds do not count as new completed listens. Avoid assuming that every swipe signals dislike. The ranker applies format and creator diversity and has an exploration slot every seventh position.
 
-## How the feed adapts
+## Optional shared backend
 
-The ranking uses this project's own scoring rules, inspired by [Meta's published description of Explore](https://engineering.fb.com/2023/08/09/ml-applications/scaling-instagram-explore-recommendations-system/). It runs without a Meta account or external recommendation service.
+Use an isolated Supabase staging project first. The existing editor and publishing integration retains its own configuration. Keep the browser and server on the same Supabase project. The shared feed is for the Supabase account path. Firebase continues to use local recommendations.
 
-- Explicit language, mood and topic filters narrow the candidate list. Search uses indexed text. For recommendations the server scores preferred regions and topics, freshness, available engagement, quality and learned interests.
-- Likes, saves, shares and watching most of a clip increase interest. Early skips and hides reduce it. Playback tracking uses the portions actually played. Seeking past a section and passive loops cannot repeatedly earn completion credit. Embedded players supply no watch-time signal.
-- Two sets of weights decay with half-lives of 45 minutes and 14 days. Recent items move down. Diversity ranking reduces runs of similar creators, moods and sources, with extra room for discovery every seventh slot. New pages can use recent actions without moving cards already on screen.
-- Likes, interest history and hidden IDs stay in browser storage. Saved collections use IndexedDB on the device. While fetching recommendations, the app can send up to 28 weighted interests, 80 seen IDs, 300 hidden IDs and 40 IDs from the previous feed to its own API in the request body.
+1. Apply the three SQL files under `supabase/migrations` in timestamp order. On a project with the first two migrations already applied, apply only `20261229000100_feed_private.sql`. It creates a private schema, role grants, row policies, report storage, review triggers, cleanup and account deletion relationships. Keep `feed_private` outside the exposed API schemas.
+2. Provision a dedicated login with the `feed_runtime` role and ordinary inherited privileges. Use the restricted login in a TLS-verified Postgres connection string. Avoid database-owner, service-role and RLS-bypass credentials. Assign `feed_reviewer` only to moderation staff. The two roles in the migration cannot log in by themselves.
+3. Install dependencies with `npm ci` and `npm run setup:feed`. The second command installs the optional driver under `server/feed/postgres`. In a Vercel project using this backend, use `npm ci && npm run setup:feed` as the install command. Supply secrets to the Node process or deployment environment. Vite reads client build settings separately.
+4. Set the following values and rebuild the browser app. Keep personal sync disabled during initial testing.
 
-## Loading on slow connections
+| Variable | Scope | Value |
+|---|---|---|
+| VITE_COMMUNITY_BACKEND | Build | supabase |
+| VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY | Build | Staging project URL and public key |
+| VITE_FEED_MODE | Build | server |
+| FEED_BACKEND | Server | postgres |
+| FEED_DATABASE_URL | Server | Restricted runtime connection string |
+| FEED_ORIGIN | Server | Exact browser origin including scheme and optional port, without a trailing slash |
+| SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY | Server | Same project as the browser |
+| FEED_PROFILE_SYNC | Server | false initially |
+| CRON_SECRET | Server | An independent random secret of at least 24 characters |
 
-A production visit to `/shared` starts the first request alongside the application download. On a direct Clips visit, the visible video can start muted while the rest of the interface loads. The interactive player takes over the same video element. The app combines simultaneous requests, fetches smaller first pages on slow connections and loads the next page near the end.
+5. Check a signed-in reader, a guest and two different accounts. Gallery and Following in shared mode contain only public posts with a valid approval. Following checks the follow edge before the page limit. New and existing posts begin pending. After a documented review, set the review row's `proof_ref`, optional `expires_at` and `state='approved'`. Editing post content reopens review. A revoked decision stays revoked. These decisions govern shared feed placement. The original direct share links and creator pages still use the original publishing rules.
+6. Schedule an hourly authenticated GET to `/api/feed-jobs` with `Authorization: Bearer <CRON_SECRET>`. This runs retention cleanup only. Expired page chains are also checked on access. Monitor the queue in `feed_private.reports` and apply takedowns to the applicable approval record.
+7. Enable sync only after eligibility and privacy review. Set `FEED_PROFILE_SYNC=true`. The verified Supabase user must have `app_metadata.feed_personalization_eligible=true` set by a trusted administrator. The user must opt into device personalization and then account sync. Event batches are held in memory and can be lost on a sudden close. Successful account resets invalidate old event generations.
 
-Once the visible clip is playing and sufficiently buffered, the feed prepares up to two upcoming clips on slower connections and three on faster ones. It starts them in sequence, giving priority to the nearest clip. A swipe promotes the existing media element as soon as the new card covers most of the screen. Only the foreground player records watch time. Moving out of the feed, changing filters or hiding the tab releases background buffers. Actual network stalls take priority over unfinished background requests.
+### API behavior
 
-This trades some extra data for quicker swipes. Save-Data, reduced motion and offline mode disable background video requests. Embedded and sensitive clips are skipped. The browser controls how much media it preloads, and a fast swipe can overtake a download. Only nearby posters are mounted. Save-Data turns off poster prefetching.
+All personalized routes return private, uncacheable responses. POST JSON to `/api/feed` with version 3. A guest bootstraps a same-site HTTP-only cookie. Accounts present a bearer token verified through Supabase Auth. A start supplies the surface, filters, visit ID, request ID and page limit. A next request supplies the previous chain ID, opaque cursor and a new request ID. Repeat the same request ID and payload after a transient error. Refresh on HTTP 410. Reusing a request ID for another payload returns HTTP 409.
 
-The tab keeps up to six first pages in session storage. Search results use memory only. Results are fresh for 90 seconds and expire after 30 minutes. A stale page can appear immediately while the next visit refreshes in the background. Use Refresh to ask for a different ordering immediately. Cached results are metadata. Actual video playback still depends on the media host and network.
+Each transaction sets a local reader scope, locks one reader record, resolves a page, stores its exposure receipts and commits. The server stores a search's ordered IDs and drops the raw query. A chain expires after two idle hours or 24 hours total. The most recent 12 chains per reader are kept. Replays recheck visibility, approvals, hides and provider status. The initial community query reads candidate metadata before paging and retrieves preview data only for the requested slots. Load test this metadata scan before a large rollout.
 
-## Running locally
+`/api/feed-controls` manages account sync and resets. `/api/feed-events` verifies issued exposures, action permissions, timing and profile generation. `/api/feed-reports` accepts reports for a served item. Guest starts can fall back to the local pack when shared service is unavailable. Existing server cursors and signed-in sessions never silently change owners.
 
-Use Node.js 22.14 or newer. Install dependencies with `npm ci` and start development with `npm run dev`. For a production check, run `npm run build`, then `npm start`. Both servers include the API on port 3000 by default. The Vite static preview and offline HTML edition have no API server. Vercel routes are in `api/`.
+## Content integrations
 
-No additional API keys are needed for the included sources. The app sends search text and preference data to its own server. The server uses predetermined provider URLs. Your browser contacts media hosts when it loads previews, and contacts YouTube or Vimeo when their player opens. Audio previews start on demand.
+All third-party discovery is off by default. The old metadata dump is retained for diagnostics. Enabling a source requires an operator's review of its terms, audience and display permissions. Store keys only in the appropriate environment. Avoid committing review queues, private evidence or credentials.
 
-## Sources and limits
+### Dedicated KLIPY browser
 
-| Library | Source and integration |
-| --- | --- |
-| Bengali | [Bangla Meme](https://banglameme.com/clips/) supplies clip metadata from its [main](https://banglameme.com/clips.json) and [drama](https://banglameme.com/natok_clips.json) JSON feeds. The [sounds page](https://banglameme.com/sounds/) supplies dialogue metadata. [MemeDesh](https://memedesh.com/bangla/) supplies public template listings. Source links retain the original credits. |
-| Tamil and Telugu | [Indian Meme Templates](https://indianmemetemplates.com/) provides selected [Tamil](https://indianmemetemplates.com/kollywood-meme-templates/) and [Telugu](https://indianmemetemplates.com/tollywood-meme-templates/) posts, including [Sad Sivaji Leaving](https://indianmemetemplates.com/sad-sivaji-leaving/) and [Chi Chi Wow Nice](https://indianmemetemplates.com/chi-chi-wow-nice/). [Telugu Adda](https://teluguadda.co.in/) provides additional templates. Both use [WordPress REST](https://developer.wordpress.org/rest-api/reference/posts/). |
-| Regional clips | Channel feeds and oEmbed supply public video metadata. YouTube and Vimeo entries use their [YouTube](https://developers.google.com/youtube/player_parameters) or [Vimeo](https://developer.vimeo.com/api/oembed/videos) players. Embedded posts offer a source link. The uploader and platform control playback. |
-| Regional audio | The server indexes selected [Tamil](https://www.myinstants.com/en/search/?name=tamil), [Telugu](https://www.myinstants.com/en/search/?name=telugu), Hindi, Marathi and Malayalam soundboard links from Myinstants. These are curated links in `server/library/sounds.json`. The app has no access to private Myinstants search. |
-| Regional and international images | [Meme API](https://github.com/D3vd/Meme_Api) supplies community feeds. [Imgflip](https://imgflip.com/api) and [Memegen](https://api.memegen.link/templates/) supply international templates. |
-| More clips and effects | [Soupup](https://github.com/weardo/soupup-sfx-mcp) supplies Indian clips and effects, plus international sounds. [Global clips](https://banglameme.com/global_clips.json) supply additional international reactions. |
+Set a browser-safe partner key in `VITE_KLIPY_APP_KEY`, rebuild, then enable `LIBRARY_NETWORK=on` and include `klipy` in the comma-separated `FEED_APPROVED_PROVIDERS`. Open **Community → Tools → Browse KLIPY**. The picker sends a query or trending request from the browser with the high content filter. Memes and clips stay separate, in the order returned by the provider. It uses a temporary ID, preserves delivery URLs and sends share and report events. Unsupported page formats, including ad units that require a separate renderer, fail closed. Test the actual partner account and any advertising or attribution requirements before turning this on for users.
 
-Language is based on source, community, script, or a reviewed entry. Some regional posts use mixed languages or transliteration. India groups Indian-language collections including Bengali speakers outside India. International includes nonverbal reactions. Moods use provider categories and title cues, so some items lack a mood.
+### Reviewed templates and sound effects
 
-Media stays on third-party hosts. Availability, speed and geographic restrictions depend on those services. Public listings can change or disappear. Where a card offers **Open source**, follow that link for the provider's options. Review each creator's terms and [source credits](https://banglameme.com/credits/) before republishing their work.
+1. Set `LIBRARY_NETWORK=on`. Add only reviewed sources to `FEED_APPROVED_PROVIDERS`. Recognized importer names are `imgflip`, `memegen` and `freesound`. Freesound also needs `FREESOUND_API_KEY` on the import worker. Only short CC0 previews are considered.
+2. On a persistent worker run `npm run ingest:feed -- imgflip memegen freesound`, choosing only the sources you use. Run it hourly or less often. Each source has its own checkpoint and local lease. Invalid pages, timeouts and HTTP 429 leave the previous candidates intact. A crashed worker can leave a lock. Check that no import is running before clearing that source's lock. No visitor request can trigger ingestion.
+3. Inspect the candidates in `.feed-review/<source>.json`. Never publish the whole queue. Check the author, canonical source page, allowed preview URL, license, audience suitability, duplicate group and permitted uses. Set a stable shared `canonicalId` on duplicates. Supply any missing author, license and source page. Imgflip needs its actual template page. Memegen needs the template's API URL. Verify item metadata against the provider before approval.
+4. Copy approved rows only to `server/library/approved.json`. Each needs `provider`, `nativeId`, `title`, `author`, `license`, `sourceUrl`, `preview`, a future ISO `expiresAt` and the review object below. Sounds also require the measured duration in seconds and an explicit play grant. Fill in the review after verifying evidence. This example is deliberately inactive.
 
-## Server API
+```json
+{
+  "status": "pending",
+  "reviewer": "",
+  "proofRef": "",
+  "reviewedAt": "",
+  "safe": false,
+  "index": false,
+  "rank": false,
+  "preview": false,
+  "play": false,
+  "shareLink": false
+}
+```
 
-The endpoints accept GET query parameters or POST JSON. The normal page size is 20, capped at 40. Requests can use `language` with `bn`, `ta`, `te`, `hi`, `ml`, `mr`, `en`, `in` or `global`. The language filter has priority over the saved mix.
+5. Use `status` of `approved` only when all necessary decisions have been recorded. Deploy or restart with the reviewed manifest and the same source allowlist. Only preview and source-link actions are enabled. The server never copies the third-party media. Use `removed: true` or a revocation timestamp on withdrawn entries. Restart all workers after changing the manifest.
 
-| Request | Result |
-| --- | --- |
-| `GET /api/memes?media=image&language=bn` | Bengali images |
-| `GET /api/video-memes?language=ta&mood=confused` | Confused Tamil reactions |
-| `GET /api/sound-fx?language=te&q=chiru` | Telugu audio matching Chiru |
-| `GET /api/memes?language=in` | Regional image and clip mix |
-| `GET /api/sound-fx?language=global` | International effects |
+## Verification and rollback
 
-Responses contain `items`, `hasMore`, `nextCursor`, `categoryCounts`, `moodCounts` and `total`. Use the same filters with `cursor` set to the returned `nextCursor` to load another page. Add `view=cards` for a compact response with source metadata. The browser reconstructs file actions from these links. Keep the same seed, preference weights and hidden IDs for each cursor chain. The app sends search terms and learned preferences by POST. A new search cancels obsolete requests. Seekable files can use the same-origin fallback endpoints `/api/meme-image`, `/api/meme-video` and `/api/sound-fx-audio` with validated host and path restrictions.
-
-## Updating the index
-
-`server/library/index.json` contains a compact selection of provider metadata and links. It contains no downloaded clips, images or audio. Normal browsing can return the first page without waiting on external services. The server refreshes eligible feeds in the background, limits provider concurrency to three, and keeps the last usable entries on failure. Compact requests refresh sources after returning the local results. An explicit refresh in the full API can wait up to 850 ms for provider responses. Requests for later pages retain the original feed timestamp. Background updates live in the server process and can be lost when a serverless instance shuts down.
-
-Run `npm run sync:library` to refresh the stored metadata including oEmbed and selected movie posts before a release. To update specific adapters use `npm run sync:library -- bcat bnat bsnd cinema`. Restart or redeploy the server to load the changed file. Public page adapters can need maintenance when a site changes its markup. If a provider fails, the command reports its name and retains the previous entries. For repeatable local checks, `LIBRARY_NETWORK=off` disables runtime metadata refresh. Remote media still needs an internet connection.
-
-## Verification
-
-Run `npm test` for the feed, search, regional scope, paging, invalid URL and range tests. Run `npm run lint` for the project's Firestore rules. For browser checks, scroll fast through multiple pages, go back up, change languages rapidly, switch tabs, preview two different sounds in succession, and open a direct clip and an embedded clip. Verify that switching tabs stops playback and that new rows stay below the current viewport. In Clips, swipe quickly and check that a single active video remains, double-tap to like, save and reload, open fullscreen, seek and try the keyboard. Use a throttled connection to compare a cold visit with a repeat visit. Measure the first API response, card render and first playing frame separately. To test swipe latency, allow the first direct clip to buffer, then check the time from moving to the next card until its first displayed frame. A request for a later byte range is normal. Repeated starts at byte zero on the same handoff can indicate a discarded buffer.
+- Run `npm test`, `npm run lint` and `npm run build`. The repository lint command covers the Firestore rules. The provider tests use fixtures and never need an API key.
+- With Playwright and Chromium available, run `node scripts/qa-community.cjs` after the default build. The optional `appBrowser` environment variable can point to a local Chromium executable. To test the server client separately, rebuild with `VITE_FEED_MODE=server` and a non-secret test value for `VITE_KLIPY_APP_KEY`. Run `node scripts/qa-community.cjs --server`. This intercepts the feed using an in-memory test store and blocks external connections. Rebuild with local settings before distributing.
+- The `feed-postgres` CI job runs `tests/db/smoke.mjs` against an empty loopback PostgreSQL database with test-only auth stubs. Test the real Supabase login, pooler, grants and partner accounts separately on staging.
+- To stop a source, put it in `FEED_DISABLED_PROVIDERS` and restart. To roll back shared feeds, rebuild with `VITE_FEED_MODE=local` and an empty KLIPY key. Set `FEED_BACKEND=local`, `FEED_PROFILE_SYNC=false`, `LIBRARY_NETWORK=off` and an empty approval list. Stop the import worker. Preserve the private tables for retention and deletion requests.

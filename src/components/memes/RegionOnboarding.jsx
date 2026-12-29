@@ -7,6 +7,7 @@ import {
   TOPIC_LABELS,
   saveMemePrefs,
 } from '../../services/regionMix'
+import { HistoryOptions } from './FeedControls'
 import { resetTasteProfile } from '../../services/tasteProfile'
 
 export default function RegionOnboarding({
@@ -240,10 +241,11 @@ export default function RegionOnboarding({
           </label>
 
           <button type="button" className="text-link" style={{ fontSize: '.82rem' }} onClick={handleResetTaste}>
-            <RotateCcw size={13} /> Reset recommendations
+            <RotateCcw size={13} /> Reset device recommendations
           </button>
         </div>
 
+        <HistoryOptions/>
         <div className="ott-footer">
           <button type="button" className="secondary" onClick={handleSkip}>
             Skip (Global feed)

@@ -41,6 +41,9 @@ function useClipPolicy() {
   return policy
 }
 
+import { WhyCard } from './FeedControls'
+import { visit } from '../../services/feedVisit'
+
 function ClipCard({
   item,
   active,
@@ -140,6 +143,7 @@ function ClipCard({
         </div>
       </div>
       <div className="rail-actions">
+        <WhyCard item={item}/>
         <button
           type="button"
           title={liked ? 'Unlike' : 'Like'}
@@ -181,6 +185,7 @@ function ClipCard({
 }
 
 export default function ClipFeed({
+  anchor,
   items,
   hasMore,
   status,
@@ -196,7 +201,12 @@ export default function ClipFeed({
   const viewport = useRef(null)
   const [buffer] = useState(() => createClipBuffer())
   const { depth, slow, autoPlay } = useClipPolicy()
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useState(()=>visit().anchors.get('clip:'+anchor)||0)
+  const first=Math.max(0,index-5), end=Math.min(items.length,index+6)
+  useLayoutEffect(()=>{
+    const el=viewport.current
+    if(el)el.scrollTop=index*el.clientHeight
+  },[anchor])
   const [visible, setVisible] = useState(() => !document.hidden && Boolean(document.getElementById('clip-first')))
   const [muted, setMuted] = useState(true)
   const [advance, setAdvance] = useState(false)
@@ -214,10 +224,10 @@ export default function ClipFeed({
         ? null
         : new IntersectionObserver(
             ([entry]) => {
-              onscreen = entry.intersectionRatio >= 0.45
+              onscreen = entry.intersectionRatio >= 0.60
               update()
             },
-            { threshold: [0, 0.45] },
+            { threshold: [0, 0.6] },
           )
     // Preserve the visible startup video until the first intersection result.
     if (io) io.observe(el)
@@ -296,6 +306,8 @@ export default function ClipFeed({
     const el = viewport.current
     const next = Math.min(items.length - 1, Math.max(0, Math.round(el.scrollTop / Math.max(1, el.clientHeight))))
     // Switch as soon as most of the next card is visible, even before snap ends.
+    if(next!==currentRef.current && items[currentRef.current])items[currentRef.current].leftBySwipe=true
+    visit().anchors.set('clip:'+anchor,next)
     setIndex(next)
   }
   return (
@@ -308,7 +320,9 @@ export default function ClipFeed({
         onScroll={scroll}
         tabIndex={0}
       >
-        {items.map((item, i) => {
+        {first>0 && <div aria-hidden="true" style={{height:(first*100)+'%',flex:'none'}}/>}
+        {items.slice(first,end).map((item, offset) => {
+          const i=offset+first
           const near = i === current || (visible && i >= current - 1 && i <= current + depth && depth > 0)
           const active = i === current && visible
           return (
@@ -340,6 +354,7 @@ export default function ClipFeed({
             </article>
           )
         })}
+        {end<items.length && <div aria-hidden="true" style={{height:((items.length-end)*100)+'%',flex:'none'}}/>}
       </div>
       <div className="rail-navigation">
         <button

@@ -465,7 +465,7 @@ export default function Studio({ mode, tool }) {
         notify={msg => announce(msg)}
       />
     )}
-    {panel === 'export' ? <StudioExport doc={sticker || doc} initialFormat={sticker ? 'instagram' : 'png'}
+    {panel === 'export' ? <StudioExport feedSource={location.state?.sharedSticker?.feedSource} doc={sticker || doc} initialFormat={sticker ? 'instagram' : 'png'}
       onClose={() => { setSticker(null); show(null) }} /> : panel === 'url' ? (
       <MemeUrlFetcher
         onClose={() => show('photo')}

@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node scripts/start.mjs",
+    "setup:feed": "npm install --prefix server/feed/postgres --omit=dev --ignore-scripts",
+    "ingest:feed": "node scripts/ingest-feed.mjs",
     "sync:library": "node scripts/sync-library.mjs",
     "build": "vite build && node scripts/prerender.mjs && node scripts/worker.mjs",
     "preview": "vite preview",

@@ -319,3 +319,14 @@ html:has(.discover .sfx-grid) {
 .discover .discover-grid .clip-tile .meme-v3-actions button:hover {
   background: #fff2;
 }
+
+.feed-why {display:grid;place-items:center;cursor:pointer;min-width:32px;min-height:32px;border-radius:50%;background:#171427d9;color:white;border:1px solid #ffffff44}
+.meme-v3-card .feed-why,.meme-v3-media .feed-why {position:absolute;left:8px;top:8px;z-index:3}
+.feed-dialog {width:min(90vw,380px);border:0;border-radius:22px;padding:22px;color:#211e32;background:#fffbf3;box-shadow:0 15px 80px #110d2633;text-align:left}
+.feed-dialog::backdrop{background:#0d0b1e88}
+.feed-dialog section{display:grid;gap:12px}
+.feed-buttons,.feed-end{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:center}
+.feed-end{padding:16px 4px}
+.history-options{display:grid;gap:10px;padding:16px;border:1px solid #9996;border-radius:16px;margin:12px 0;line-height:1.5;font-size:.9rem}
+.history-options summary{cursor:pointer}
+.history-options p{overflow-wrap:anywhere}

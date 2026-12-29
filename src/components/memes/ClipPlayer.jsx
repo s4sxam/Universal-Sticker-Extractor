@@ -11,8 +11,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { bufferedThrough, formatClipTime, playedSeconds, watchTracker } from '../../services/clipPlayback'
-import { recordTasteEvent, TASTE_DELTAS } from '../../services/tasteProfile'
+import { bufferedThrough, formatClipTime } from '../../services/clipPlayback'
+import { recordEvent, exposureTracker } from '../../services/feedEvents'
 import { releaseVideo } from '../../services/clipBuffer'
 import ClipMedia from './ClipMedia'
 import '../../styles/clip-player.css'
@@ -82,12 +82,11 @@ export default function ClipPlayer({
   }, [])
 
   useEffect(() => {
-    const session = watchTracker((action) => {
-      if (item?.id) recordTasteEvent(item, TASTE_DELTAS[action])
-    })
+    const session=exposureTracker((action,timing)=>{if(item?.exposureId)recordEvent(item,action,undefined,timing)})
+    if(item)item.leftBySwipe=false
     tracker.current = session
     return () => {
-      session.leave()
+      session.leave(item?.leftBySwipe)
       tracker.current = null
     }
   }, [item])
@@ -258,7 +257,7 @@ export default function ClipPlayer({
     if (el !== video.current) return
     setTime(el.currentTime)
     setBuffered(bufferedThrough(el.buffered, el.currentTime))
-    if (!document.hidden) tracker.current?.progress(playedSeconds(el.played), el.duration)
+    tracker.current?.sample(el,!document.hidden&&!blocked.current&&(!document.querySelector('dialog[open]')||Boolean(el.closest('dialog[open]'))),el.ended)
   }
   function reset() {
     setError(false)
@@ -340,6 +339,7 @@ export default function ClipPlayer({
               if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration)
             }}
             onPlaying={(e) => {
+              sync(e.currentTarget)
               if (document.hidden || blocked.current) {
                 e.currentTarget.pause()
                 return
@@ -349,9 +349,10 @@ export default function ClipPlayer({
               setEnded(false)
               wake()
             }}
-            onWaiting={() => setWaiting(true)}
+            onWaiting={() => {tracker.current?.stall();setWaiting(true)}}
             onCanPlay={() => setWaiting(false)}
             onSeeking={(e) => {
+              tracker.current?.reset()
               if (e.currentTarget.readyState < 3) setWaiting(true)
             }}
             onSeeked={(e) => {
@@ -372,6 +373,7 @@ export default function ClipPlayer({
               setWaiting(false)
             }}
             onError={(e) => {
+              tracker.current?.stall()
               if (video.current !== e.currentTarget) return
               reset()
               if (!attempt && fallback && fallback !== src) setAttempt(1)

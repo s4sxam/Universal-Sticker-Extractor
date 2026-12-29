@@ -99,8 +99,17 @@ export async function getPost(id) {
   return row && asPost(row)
 }
 
-export async function listPosts({ owner, includeUnlisted = false, maxItems = 60 } = {}) {
+export async function listPosts({ owner, owners, includeUnlisted = false, maxItems = 60 } = {}) {
   let query = supabase.from('sticker_posts').select(fields)
+  if(owners){
+    if(!owners.length)return []
+    if(owners.length>30){
+      const rows=[]
+      for(let i=0;i<owners.length;i+=30)rows.push(...await listPosts({owners:owners.slice(i,i+30),maxItems}))
+      return rows.sort((a,b)=>b.createdAt.toMillis()-a.createdAt.toMillis()).slice(0,maxItems)
+    }
+    query=query.in('ownerId',owners)
+  }
   if (owner) query = query.eq('ownerId', owner)
   if (!includeUnlisted) query = query.eq('visibility', 'public')
   const data = await resultOf(query.order('createdAt', { ascending: false }).limit(Math.max(1, Math.min(60, maxItems))))

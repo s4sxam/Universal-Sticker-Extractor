@@ -3,7 +3,12 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { listSavedMemeIds } from '../db/collections'
-import { clearFeedCache } from '../services/feedLoader'
+import VisitBoundary from '../components/memes/VisitBoundary'
+import KlipyPicker from '../components/memes/KlipyPicker'
+import { serverMode, galleryPage } from '../services/feedV3'
+import { FeedEnd } from '../components/memes/FeedControls'
+import { changeControl, canonical, scopeKey } from '../services/feedVisit'
+import { recordEvent } from '../services/feedEvents'
 import useMemeFeed from '../hooks/useMemeFeed'
 import usePullRefresh from '../hooks/usePullRefresh'
 import ClipFeed from '../components/memes/ClipFeed'
@@ -38,7 +43,7 @@ import { burst } from '../fx/burst'
 import { siteName } from '../data/pages'
 import { useAuth } from '../firebase/auth'
 import { formatPrefsBadge, loadMemePrefs } from '../services/regionMix'
-import { loadTasteProfile, recordTasteEvent, TASTE_DELTAS } from '../services/tasteProfile'
+
 import {
   dataUrlToBlob,
   deleteSharedSticker,
@@ -543,7 +548,12 @@ function VirtualizedMemeGrid({ items, busyId, likedMemeIds, ...actions }) {
   )
 }
 
-export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
+export default function SharedPage(props) {
+  const {shareId}=useParams()
+  if(shareId)return <SharedStickerDetail shareId={shareId} notify={props.tool?.notify}/>
+  return <VisitBoundary notify={props.tool?.notify}>{v=><Community key={v.id} {...props}/>}</VisitBoundary>
+}
+function Community({ tool, uiLang = 'en', onUiLangChange }) {
   const { shareId } = useParams()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -597,10 +607,9 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   const [showUrlModal, setShowUrlModal] = useState(false)
   const [quickUrl, setQuickUrl] = useState('')
   const [fetchInitialUrl, setFetchInitialUrl] = useState('')
-  const [hiddenMemeIds, setHiddenMemeIds] = useState(() => new Set(loadTasteProfile().hiddenIds || []))
   const [likedMemeIds, setLikedMemeIds] = useState(() => {
     try {
-      const raw = JSON.parse(localStorage.getItem('sticker-liked-memes') || '[]')
+      const raw = JSON.parse(localStorage.getItem(scopeKey('sticker-liked-memes')) || '[]')
       return new Set(Array.isArray(raw) ? raw.slice(-500) : [])
     } catch {
       return new Set()
@@ -638,11 +647,11 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   const [showTools, setShowTools] = useState(false)
 
   const {
-    items: apiMemes, refresh: refreshMemes, loadMore: loadMoreMemes, hasMore: memeHasMore,
+    items: apiMemes, end:feedEnd, refresh: refreshMemes, loadMore: loadMoreMemes, hasMore: memeHasMore,
     status: feedStatus, error: memesError, detectedMode, counts: memeCounts, moodCounts: memeMoods, margin: feedMargin, offline: feedOffline, total: feedTotal, feedId,
   } = useMemeFeed({
     active: !shareId && tab === 'memes', category: memeCategory, query: debouncedMemeQuery,
-    media, language, mood, mode: searchMode, prefs: memePrefs, hiddenIds: hiddenMemeIds, notify: tool?.notify,
+    media, language, mood, mode: searchMode, prefs: memePrefs, notify: tool?.notify,
   })
   const memesLoading = feedStatus === 'loading'
   const memeRefreshing = feedStatus === 'refresh'
@@ -692,10 +701,16 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     window.scrollTo({ top:0, behavior:'instant' })
   }
 
+  const sharedGallery=serverMode && (tab==='community'||tab==='following')
+  const [gallery,setGallery]=useState(null)
+  const [paging,setPaging]=useState(false)
+  const galleryAbort=useRef(null)
+  const search=sharedGallery?communityQuery.trim().slice(0,120):''
+  const sort=sharedGallery&&tab==='community'?communitySort:'newest'
   const loadCommunityData = useCallback(async (force = false) => {
     if (shareId || tab === 'memes' || tab === 'sfx' || tab === 'saved') return
     const cache = communityCacheRef.current
-    const bucket = tab === 'mine' ? 'mine' : 'public'
+    const bucket = sharedGallery?JSON.stringify([tab,sort,search]):tab
     const uid = user?.uid || ''
     if (!force && cache.loadedAt && Date.now() - cache.loadedAt < 60_000 && cache.tab === bucket && cache.uid === uid) {
       setLoading(false)
@@ -703,6 +718,10 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       return
     }
     const request = ++communityRequest.current
+    galleryAbort.current?.abort()
+    const controller=galleryAbort.current=new AbortController()
+    setPaging(false)
+    setGallery(null)
     setLoading(true)
     setCommunityError(false)
     if (cache.tab !== bucket || cache.uid !== uid) {
@@ -725,32 +744,55 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         setLikedIds(likes)
         communityCacheRef.current = { loadedAt: Date.now(), tab: 'mine', uid }
       } else {
-        const publicStickers = await fetchPublicStickers(60)
+        if(tab==='following'&&!uid){setItems([]);return}
+        const followFilter=tab==='following'&&!sharedGallery?await fetchFollowingIds(uid):null
+        const page=sharedGallery?await galleryPage(tab,sort,search,null,controller.signal):null
+        const publicStickers=page?page.items:await fetchPublicStickers(60,followFilter?[...followFilter]:undefined)
         if (communityRequest.current !== request) return
+        setGallery(page)
         setItems(publicStickers)
         const [dir, fIds, lIds] = await Promise.all([
-          fetchCreatorDirectory(publicStickers),
-          user?.uid ? fetchFollowingIds(user.uid) : Promise.resolve(new Set()),
+          tab==='creators'?fetchCreatorDirectory(publicStickers):[],
+          followFilter||(user?.uid ? fetchFollowingIds(user.uid) : Promise.resolve(new Set())),
           user?.uid ? fetchUserLikedIds(publicStickers.map(s => s.id), user.uid) : Promise.resolve(new Set()),
         ])
         if (communityRequest.current !== request) return
         setCreators(dir)
         setFollowingIds(fIds)
         setLikedIds(lIds)
-        communityCacheRef.current = { loadedAt: Date.now(), tab: 'public', uid }
+        communityCacheRef.current = { loadedAt: Date.now(), tab: bucket, uid }
       }
     } catch {
       if (request === communityRequest.current) setCommunityError(true)
     } finally {
       if (request === communityRequest.current) setLoading(false)
     }
-  }, [shareId, tab, user?.uid])
+  }, [shareId, tab, user?.uid,sharedGallery,sort,search])
+
+  async function moreGallery(){
+    if(paging||!gallery?.nextCursor||!sharedGallery)return
+    const request=++communityRequest.current
+    const controller=galleryAbort.current=new AbortController()
+    setPaging(true)
+    try{
+      const page=await galleryPage(tab,sort,search,gallery,controller.signal)
+      const added=page.items.slice(gallery.items.length)
+      const ids=user?.uid?await fetchUserLikedIds(added.map(x=>x.id),user.uid):new Set()
+      if(request!==communityRequest.current)return
+      setGallery(page)
+      setItems(old=>old.concat(added))
+      setLikedIds(prev=>new Set([...prev,...ids]))
+    }catch(error){
+      if(request===communityRequest.current)tool?.notify?.(error.status===410?'Refresh the gallery to continue.':'Could not load more posts. Try again.',true)
+    }finally{if(request===communityRequest.current)setPaging(false)}
+  }
 
   useEffect(() => {
     if (shareId || tab === 'memes' || tab === 'sfx' || tab === 'saved') return
-    if (authReady || tab === 'community' || tab === 'creators') loadCommunityData()
-    return () => { communityRequest.current++ }
-  }, [authReady, shareId, tab, loadCommunityData])
+    if(!authReady && !['community','creators'].includes(tab))return
+    const timer=setTimeout(()=>loadCommunityData(),search?220:0)
+    return () => {clearTimeout(timer);communityRequest.current++;galleryAbort.current?.abort()}
+  }, [authReady, shareId, tab, loadCommunityData,search])
 
   const refreshing = tab === 'memes' ? memeRefreshing || memesLoading : loading
   const refresh = tab === 'memes' ? refreshMemes : () => loadCommunityData(true)
@@ -773,6 +815,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     if (tab === 'following') {
       list = list.filter(item => followingIds.has(item.ownerId))
     }
+    if(sharedGallery)return list
     if (q) {
       list = list.filter(item =>
         item.title?.toLowerCase().includes(q) ||
@@ -795,7 +838,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       })
     }
     return sorted
-  }, [items, tab, followingIds, communityQuery, communitySort])
+  }, [items, tab, followingIds, communityQuery, communitySort,sharedGallery])
 
   const filteredCreators = useMemo(() => {
     const q = communityQuery.trim().toLowerCase()
@@ -833,32 +876,20 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
 
   function openMeme(meme) {
     setViewer(meme.id)
-    if(!meme.videoUrl || meme.embed) recordTasteEvent(meme, TASTE_DELTAS.dwell)
+    if(!meme.videoUrl)recordEvent(meme,'open')
   }
 
   async function downloadApiMeme(meme) {
-    if (meme.sourceOnly && meme.postUrl) {
-      window.open(meme.postUrl, '_blank', 'noopener,noreferrer')
-      return
-    }
-    if (meme.videoUrl) {
-      recordTasteEvent(meme, TASTE_DELTAS.download)
-      const isGif = meme.mediaType === 'gif' || /\.gif(\?|$)/i.test(meme.videoUrl)
-      const link = document.createElement('a')
-      link.href = meme.proxyVideoUrl || meme.videoUrl
-      link.download = outputName(meme.title, isGif ? 'gif' : /\.webm(\?|$)/i.test(meme.videoUrl) ? 'webm' : 'mp4')
-      link.target = '_blank'
-      link.rel = 'noopener noreferrer'
-      link.click()
-      return
-    }
+    if(!meme.permissions?.download || !meme.downloadUrl)return
     setBusyId(meme.id)
     try {
-      const blob = await fetchMemeImageBlob(meme)
-      const png = blob.type === 'image/png' ? blob : await convertImage(blob, { type: 'image/png' })
-      saveFile(png, outputName(meme.title, 'png'))
-      recordTasteEvent(meme, TASTE_DELTAS.download)
-      tool?.notify?.('Meme downloaded as PNG.')
+      const response=await fetch(meme.downloadUrl)
+      if(!response.ok)throw Error()
+      const blob=await response.blob()
+      if(!blob.size||!/^video\/mp4|^image\/png/.test(blob.type))throw Error()
+      saveFile(blob,outputName(meme.title,meme.videoUrl?'mp4':'png'))
+      recordEvent(meme,'download')
+      tool?.notify?.('Download prepared.')
     } catch {
       tool?.notify?.('Could not download meme right now.', true)
     } finally {
@@ -868,10 +899,10 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
 
   async function openApiMemeInStudio(meme) {
     if (meme.videoUrl) return openMeme(meme)
+    if (!meme.permissions?.remix)return
     setBusyId(meme.id)
     try {
-      const blob = await fetchMemeImageBlob(meme)
-      recordTasteEvent(meme, TASTE_DELTAS.remix)
+      const blob = await fetchMemeImageBlob({...meme,proxyUrl:meme.imageUrl.replace('action=preview','action=remix'),previewProxyUrl:null})
       const dataUrl = await new Promise((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result || ''))
@@ -881,7 +912,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       navigate('/studio', {
         state: {
           sharedSticker: {
-            name: outputName(meme.title, 'png'),
+            name: outputName(meme.title, 'png'), feedSource:meme,
             dataUrl,
           },
         },
@@ -894,17 +925,18 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
   }
 
   async function shareMeme(meme) {
-    const onShared = () => recordTasteEvent(meme, TASTE_DELTAS.share)
+    if(!meme.permissions?.shareLink)return
+    const onShared = action => recordEvent(meme,action==='copy'?'copy':'share')
     const source = meme.postUrl || meme.videoUrl || meme.imageUrl
     const sourceUrl = source && new URL(source, window.location.href).href
-    if (meme.sourceOnly && sourceUrl) {
+    if ((!meme.permissions.download || meme.sourceOnly) && sourceUrl) {
       try {
         if (navigator.share) await navigator.share({ title:meme.title, url:sourceUrl })
         else {
           await navigator.clipboard.writeText(sourceUrl)
           tool?.notify?.('Clip link copied.')
         }
-        onShared()
+        onShared(navigator.share?'share':'copy')
       } catch (error) {
         if (error.name !== 'AbortError') tool?.notify?.('Unable to share the link.', true)
       }
@@ -943,17 +975,13 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
     if (nowLiked) next.add(meme.id)
     else next.delete(meme.id)
     setLikedMemeIds(next)
-    try { localStorage.setItem('sticker-liked-memes', JSON.stringify([...next].slice(-500))) } catch { /* Optional */ }
-    recordTasteEvent(meme, nowLiked ? TASTE_DELTAS.like : -TASTE_DELTAS.like)
+    try { localStorage.setItem(scopeKey('sticker-liked-memes'), JSON.stringify([...next].slice(-500))) } catch { /* Optional */ }
+    recordEvent(meme,nowLiked?'like':'unlike')
   }
 
   function dismissApiMeme(meme) {
-    recordTasteEvent(meme, TASTE_DELTAS.dismiss, meme.id)
-    setHiddenMemeIds(prev => {
-      const next = new Set(prev)
-      next.add(meme.id)
-      return next
-    })
+    recordEvent(meme,'dismiss')
+    changeControl('hidden',canonical(meme))
     tool?.notify?.('Hidden — we’ll show fewer like this.')
   }
 
@@ -995,6 +1023,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         targetCreatorId: targetUid,
         currentlyFollowing,
       })
+      communityCacheRef.current.loadedAt=0
       setFollowingIds(prev => {
         const next = new Set(prev)
         if (nowFollowing) next.add(targetUid)
@@ -1195,6 +1224,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
           </div>
           {showTools && (
             <div className="discover-tools">
+              {import.meta.env.VITE_KLIPY_APP_KEY&&<KlipyPicker/>}
               <button type="button" aria-pressed={memeViewMode === 'deck'}
                 onClick={() => setMemeViewMode(m => m === 'grid' ? 'deck' : 'grid')}>
                 <Grid2x2 size={16} /> {memeViewMode === 'deck' ? (clipsMode?'Clips view':'Grid view') : 'Deck mode'}
@@ -1245,11 +1275,11 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
             counts={memeCounts} moodCounts={memeMoods} topics={[
               ['trending','Trending'], ['templates','Templates'], ['reactions','Reactions'],
               ['gaming','Gaming'], ['animals','Animals'], ['bollywood','Bollywood'],
-              ['cricket','Cricket'], ['anime','Anime'], ['coding','Coding'], ['wholesome','Wholesome'],
+              ['exam','Exams'], ['friends','Friends'], ['cricket','Cricket'], ['anime','Anime'], ['coding','Coding'], ['wholesome','Wholesome'],
             ]} />
 
           </div>
-          {feedOffline && <p className="feed-offline" role="status">Showing saved results. <button onClick={refreshMemes} type="button">Retry</button></p>}
+          {feedOffline && <p className="feed-offline" role="status">Offline · Showing the last available results. <button onClick={refreshMemes} type="button">Retry</button></p>}
           {memesLoading ? (
             clipsMode?<div className="clip-loading skel" role="status" aria-label="Loading clips" />:<MemeSkeletonGrid count={12} label="Loading personalized meme feed…" />
           ) : memesError ? (
@@ -1260,7 +1290,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
                 Retry
               </button>
             </div>
-          ) : apiMemes.length === 0 ? (
+          ) : apiMemes.length === 0 && (feedEnd?.caughtUp||feedEnd?.paused) ? null : apiMemes.length === 0 ? (
             <div className="shared-empty">
               <h2>No matching memes</h2>
               <p>Try describing what happens in it, switching to Global, or pasting a meme URL.</p>
@@ -1289,7 +1319,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
               }}
             />
           ) : clipsMode ? (
-            <ClipFeed key={feedId} items={apiMemes} status={feedStatus} total={feedTotal} hasMore={memeHasMore}
+            <ClipFeed key={feedId} anchor={feedId} items={apiMemes} status={feedStatus} total={feedTotal} hasMore={memeHasMore}
               onMore={loadMoreMemes} onRefresh={refreshMemes} onOpen={openMeme} likedIds={likedMemeIds} savedIds={savedClipIds} busyId={busyId}
               safeMode={memePrefs.safeMode} onLike={toggleLikeMeme} onDismiss={dismissApiMeme}
               onDownload={downloadApiMeme} onShare={shareMeme} onSave={meme=>setSavingPayload({meme,blob:null})}
@@ -1340,11 +1370,12 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
               </div>
             </>
           )}
+          <FeedEnd state={feedEnd} onClear={()=>filterLibrary('clear')}/>
         </div>
       )}
 
       {tab === 'sfx' && (
-        <SoundFxTab prefs={memePrefs} notify={tool?.notify} onOpenPrefs={() => setShowOnboarding(true)}
+        <SoundFxTab routeQuery={routeQuery} prefs={memePrefs} notify={tool?.notify} onOpenPrefs={() => setShowOnboarding(true)}
           language={language} mood={mood} onFilter={filterLibrary}
           category={memeCategory} onCategory={value=>filterLibrary('category',value)} />
       )}
@@ -1613,6 +1644,11 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
         </>
       )}
 
+      {sharedGallery&&!loading&&!communityError&&gallery?.nextCursor&&(
+        <div className="feed-end"><button type="button" className="secondary" disabled={paging} onClick={moreGallery}>
+          {paging?'Loading…':'Load more stickers'}
+        </button></div>
+      )}
       {viewer && (
         <MemeViewer items={apiMemes} initialId={viewer}
           onNeedMore={memeHasMore && !memeLoadMoreError ? loadMoreMemes : undefined} onClose={() => setViewer(null)}
@@ -1646,7 +1682,7 @@ export default function SharedPage({ tool, uiLang = 'en', onUiLangChange }) {
       {showOnboarding && (
         <RegionOnboarding
           initialPrefs={memePrefs}
-          onReset={() => { clearFeedCache(); setHiddenMemeIds(new Set()); refreshMemes() }}
+          onReset={()=>setShowOnboarding(false)}
           uiLang={uiLang}
           onUiLangChange={onUiLangChange}
           onSave={saved => { setMemePrefs(saved); setShowOnboarding(false) }}

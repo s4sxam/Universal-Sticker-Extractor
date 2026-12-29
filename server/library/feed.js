@@ -1,309 +1,132 @@
+import { createHash } from 'node:crypto'
 import { present, compactCard } from '../../src/services/feedItem.js'
-import initial from './index.json' with { type: 'json' }
-import sounds from './sounds.json' with { type: 'json' }
-import { providers, fetchProvider } from './providers.js'
-import { CURATED_MEME_CATALOG } from '../meme-catalog.js'
 import { LANGUAGES, MOODS, parseLocale } from '../../src/data/library.js'
-import { searchMemes } from '../../src/services/memeSearch.js'
-import { computeRegionWeights, interleaveByRegion } from '../../src/services/regionMix.js'
-import { scoreMemeCandidate, mmrRerank, diversifyFeed } from '../../src/services/tasteProfile.js'
-import { dedupeByDHash } from '../../src/services/dhash.js'
+import { searchMemes, normalizeQuery } from '../../src/services/memeSearch.js'
+import { topicId, knownFeature } from '../../src/services/feedFeatures.js'
+import { catalog } from './catalog.js'
+import { eligible } from './policy.js'
+import { rank } from '../feed/rank.js'
 
-const updates = new Map()
-const jobs = new Map()
-const retryAt = new Map()
-const rankings = new Map()
-const staticItems = [
-  ...sounds,
-  ...CURATED_MEME_CATALOG.filter((i) => !i.unverifiedMedia).map((item) => ({ ...item, mediaType: 'image' })),
-]
-const TTL = 15 * 60_000
-const MAX_JOBS = 3
-const keyFor = (item) => (item.region === 'in' ? 'in-' + item.language : item.region)
-const mediaKey = (item) => item.audioUrl || item.videoUrl || item.imageUrl
-const parseList = (raw) =>
-  raw
-    .slice(0, 400)
-    .split(',')
-    .map((a) => a.trim())
-    .filter(Boolean)
-    .slice(0, 24)
-function refresh(provider) {
-  if (jobs.has(provider.key)) return jobs.get(provider.key)
-  if (jobs.size >= MAX_JOBS || retryAt.get(provider.key) > Date.now()) return
-  const job = fetchProvider(provider)
-    .then((items) => {
-      const history = updates.get(provider.key) || []
-      updates.set(provider.key, [{ at: Date.now(), items }, ...history.slice(0, 1)])
-      retryAt.set(provider.key, Date.now() + TTL)
-    })
-    .catch(() => {
-      retryAt.set(provider.key, Date.now() + 60_000)
-    })
-    .finally(() => jobs.delete(provider.key))
-  jobs.set(provider.key, job)
-  return job
+export const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('base64url')
+export const catalogVersion = digest(catalog).slice(0,16)
+const fail = (status,message) => {throw Object.assign(new Error(message),{status})}
+const split = text => String(text||'').slice(0,400).split(',').filter(Boolean).slice(0,24)
+function list(value,n){
+  return Array.isArray(value) ? value.filter(v=>typeof v==='string'&&v.length<=80).slice(0,n):[]
 }
-
-function chooseProviders(kind, language, category) {
-  const candidates = providers.filter(
-    (p) =>
-      !p.onlySync &&
-      (kind === 'mixed' ? p.type !== 'audio' : p.type === kind) &&
-      (language === 'in'
-        ? p.language !== 'en'
-        : language === 'global'
-          ? p.language === 'en'
-          : !language || p.language === language),
-  )
-  const priority = (p) => {
-    if (initial[p.key]?.[0]?.category === category) return 0
-    if (['bcat', 'bsnd', 'bgl', 'soupVideo', 'soupFx', 'memes', 'hiimg', 'bangla'].includes(p.key)) return 1
-    return 2
+function readWeights(text) {
+  const result={}
+  for(const pair of String(text||'').slice(0,1500).split(',').slice(0,28)){
+    const [key,x]=pair.split(':')
+    if(knownFeature(key)&&Number.isFinite(Number(x))) result[key]=Math.max(-10,Math.min(20,Number(x)))
   }
-  return candidates
-    .filter((p) => !retryAt.get(p.key) || retryAt.get(p.key) <= Date.now())
-    .sort((a, b) => priority(a) - priority(b))
-    .slice(0, language ? 2 : 1)
+  return result
+}
+export function filters(type,b) {
+  const input = String(b.language||b.lang||'').toLowerCase()
+  const language = ['in','global'].includes(input)?input:parseLocale(input,LANGUAGES)
+  const mood=parseLocale(b.mood,MOODS)
+  if((input && !language && input!=='all') || (b.mood && b.mood!=='all' && !mood)) fail(400,'Unknown language or mood.')
+  let category=String(b.category||'all').slice(0,40).toLowerCase(), kind=type
+  if(type==='mixed' && ['images','videos'].includes(category)){kind=category.slice(0,-1);category='all'}
+  if(type==='mixed' && ['image','video'].includes(b.media)) kind=b.media
+  const prefs={regions:split(b.regions||'in,global'), languages:split(b.langs||'hi,en'),topics:split(b.topics).map(topicId).filter(Boolean),
+    includeInternational:b.intl!=='0',intlRatio:Number.isFinite(+b.intlRatio)?Math.min(1,Math.max(0,+b.intlRatio)):.35,
+    onboardingComplete:b.onboardingComplete===true}
+  return {kind,category,language,mood,prefs,q:String(b.q||'').trim().normalize().slice(0,120),
+    mode:['name','describe'].includes(b.mode)?b.mode:'auto',
+    weights:readWeights(b.taste),seed:String(b.seed||'').slice(0,64),earlier:b.picks==='earlier',
+    excludeIds:list(b.excludeIds || split(b.exclude),300),recentIds:list(b.recentIds,40),seenIds:list(b.seenIds,80),
+    blocked:list(b.blocked,100), muted:list(b.muted,40)}
 }
 
-function includesLanguage(item, language) {
-  if (!language) return true
-  if (language === 'in') return item.region === 'in'
-  if (language === 'global') return item.region !== 'in'
-  return item.language === language
-}
-
-function collect(kind, language, prefs, at) {
-  const seen = new Set()
-  const ids = new Set()
-  const output = []
-  const accept = (item) => {
-    if (kind === 'mixed' ? item.mediaType === 'audio' : kind !== item.mediaType) return
-    if (!includesLanguage(item, language)) return
-    if (!language) {
-      if (prefs.regions.length === 1 && prefs.regions[0] === 'global' && item.region === 'in') return
-      if (
-        (!prefs.includeInternational || prefs.intlRatio === 0) &&
-        prefs.regions.includes('in') &&
-        item.region !== 'in'
-      )
-        return
+export function selectPool(rows, opts, sources) {
+  const {kind,category,language,mood,prefs,q,mode}=opts
+  const banned = new Set(opts.excludeIds)
+  const unique = new Map(), categoryCounts=Object.create(null),moodCounts=Object.create(null)
+  for(const item of rows) {
+    if(!eligible(item,Date.now(),sources) || banned.has(item.canonicalId) || banned.has(item.id) ||
+      opts.blocked?.includes(item.creatorId) || item.tags?.some(t=>opts.muted?.includes(topicId(t)))) continue
+    if(kind==='mixed' ? item.mediaType==='audio'&&!opts.audio : kind!==item.mediaType) continue
+    const india=item.region==='in'
+    if(language) {
+      if(language==='in'?!india:language==='global'?india:language!==item.language) continue
+    } else if ((prefs.regions.length===1 && prefs.regions[0]==='global' && india) ||
+      (!india && prefs.regions.includes('in') && (!prefs.includeInternational || prefs.intlRatio===0))) continue
+    if(unique.has(item.canonicalId))continue
+    unique.set(item.canonicalId,item)
+  }
+  let pool=[...unique.values()],detectedMode=mode==='auto'?'name':mode
+  if(q) {
+    const lang=parseLocale(q,LANGUAGES), emotion=parseLocale(q,MOODS)
+    if(lang||emotion) pool=pool.filter(x=>lang?x.language===lang:x.mood===emotion)
+    else {
+      const found=searchMemes(pool,topicId(q)||q,{mode,regions:prefs.regions,languages:prefs.languages})
+      const exact=x=>normalizeQuery(x.title)===normalizeQuery(q)?2:x.aliases?.some(a=>normalizeQuery(a)===normalizeQuery(q))?1:0
+      pool=found.items.sort((a,b)=>exact(b)-exact(a))
+      detectedMode=found.detectedMode
     }
-    const key = mediaKey(item)
-    if (seen.has(key) || ids.has(item.id)) return
-    ids.add(item.id)
-    seen.add(key)
-    output.push(item)
   }
-  staticItems.forEach(accept)
-  for (const p of providers) {
-    if (kind !== 'mixed' && kind !== p.type && p.type !== 'collection') continue
-    const version = updates.get(p.key)?.find((v) => v.at <= at)
-    for (const item of version?.items || initial[p.key] || []) accept(item)
-  }
-  return output
+  const items=pool.filter(item=>{
+    const topic=category==='all'||item.category===category||item.tags?.includes(category)
+    const feeling=!mood||item.mood===mood
+    if(topic && item.mood) moodCounts[item.mood]=(moodCounts[item.mood]||0)+1
+    if(feeling && item.category) categoryCounts[item.category]=(categoryCounts[item.category]||0)+1
+    return topic && feeling
+  })
+  return {items,categoryCounts,moodCounts,detectedMode}
 }
 
-function rank(items, { prefs, taste, seed, language, at }) {
-  const groups = Object.create(null)
-  for (const item of items) {
-    const key = keyFor(item)
-    const bucket = (groups[key] ||= [])
-    bucket.push({ ...item, _score: scoreMemeCandidate(item, { prefs, taste, seed, now: at }) })
+export function buildPage(rows,opts,sources,legacy=false){
+  const result=selectPool(rows,opts,sources)
+  const recent = new Map([...opts.seenIds,...opts.recentIds].map((id,i)=>[id,i]))
+  const old=x=>recent.has(x.canonicalId)
+  const earlier=result.items.filter(old).sort((a,b)=>recent.get(a.canonicalId)-recent.get(b.canonicalId))
+  if(opts.q)result.items=result.items.map(x=>({...x,reason:'search'}))
+  else if(opts.earlier)result.items=earlier.map(x=>({...x,reason:'earlier'}))
+  else {
+    result.items=rank(result.items.filter(x=>!old(x)),opts)
+    if(legacy) result.items.push(...earlier)
   }
-  const weights = computeRegionWeights(prefs)
-  for (const [key, bucket] of Object.entries(groups)) {
-    // Bound the quadratic part of diversity ranking even for large catalogues.
-    bucket.sort((a, b) => b._score - a._score)
-    const top = bucket.slice(0, 72)
-    groups[key] = mmrRerank(top, 0.83).concat(bucket.slice(72))
-    const interest = Number(taste.weights['lang.' + bucket[0].language]) || 0
-    const base = language ? 1 : (weights[key] ?? 0.045)
-    weights[key] = base * (1 + 0.65 * Math.tanh(interest / 4))
-  }
-  const mass = Object.keys(groups).reduce((sum, key) => sum + weights[key], 0) || 1
-  for (const key of Object.keys(groups)) weights[key] /= mass
-  const ordered = dedupeByDHash(interleaveByRegion(groups, weights, items.length, 2))
-  return diversifyFeed(ordered, { seed, seen: taste.seen }).map(({ _score, ...item }) => item)
+  result.terminalReason=!opts.q&&!opts.earlier&&earlier.length?'earlier_available':result.items.length?'exhausted':'no_matches'
+  return result
 }
-
-function tasteFrom(raw) {
-  const weights = Object.create(null)
-  for (const pair of raw.split(',').slice(0, 32)) {
-    const [key, n] = pair.split(':')
-    if (!key || !Number.isFinite(Number(n))) continue
+export function libraryHandler(type,rows=catalog,sources,version=catalogVersion){
+  const cache=new Map()
+  return async (req,res)=>{
+    res.setHeader('Cache-Control','private, no-store')
+    if(!['POST','GET','HEAD'].includes(req.method)) return res.status(405).end()
     try {
-      weights[decodeURIComponent(key).slice(0, 48)] = Math.min(20, Math.max(-10, Number(n)))
-    } catch {
-      /* Ignore corrupt tags. */
-    }
-  }
-  return { weights }
-}
-
-function cursorFor(raw) {
-  if (raw && raw.length <= 400) {
-    try {
-      const obj = JSON.parse(Buffer.from(raw, 'base64url'))
-      if (
-        Number.isSafeInteger(obj.offset) &&
-        obj.offset > 0 &&
-        typeof obj.seed === 'string' &&
-        Number.isSafeInteger(obj.at) &&
-        obj.at > 0 &&
-        obj.at <= Date.now()
-      )
-        return obj
-    } catch {
-      /* Start at the first page if a cursor cannot be restored. */
-    }
-  }
-  return null
-}
-function param(req, key) {
-  const value = req.body?.[key] ?? req.query?.[key]
-  if (typeof value === 'string' || typeof value === 'number') return String(value)
-  if (!req.query && req.url) return new URL(req.url, 'http://localhost').searchParams.get(key) || ''
-  return ''
-}
-
-export function libraryHandler(type) {
-  return async (req, res) => {
-    if (!['HEAD', 'GET', 'POST'].includes(req.method)) {
-      res.setHeader('Allow', 'GET, HEAD, POST')
-      return res.status(405).end()
-    }
-    const get = (k) => param(req, k)
-    const limit = Math.min(40, Math.max(1, Math.floor(Number(get('limit')) || 20)))
-    let category = get('category').toLowerCase().slice(0, 40) || 'all'
-    let kind = type
-    if (kind === 'mixed' && ['images', 'videos'].includes(category)) {
-      kind = category === 'videos' ? 'video' : 'image'
-      category = 'all'
-    }
-    if (kind === 'mixed' && ['image', 'video'].includes(get('media'))) kind = get('media')
-    const rawLanguage = (get('language') || get('lang')).toLowerCase()
-    const language = ['in', 'global'].includes(rawLanguage) ? rawLanguage : parseLocale(rawLanguage, LANGUAGES)
-    const mood = parseLocale(get('mood'), MOODS)
-    if ((rawLanguage && rawLanguage !== 'all' && !language) || (get('mood') && get('mood') !== 'all' && !mood)) {
-      return res.status(400).json({ error: 'Unknown library language or mood.' })
-    }
-    const q = get('q').trim().slice(0, 120)
-    const mode = ['name', 'describe'].includes(get('mode')) ? get('mode') : 'auto'
-    const prefs = {
-      regions: parseList(get('regions') || 'in,global'),
-      languages: parseList(get('langs') || 'hi,en'),
-      topics: parseList(get('topics')),
-      includeInternational: get('intl') !== '0',
-      intlRatio:
-        get('intlRatio') !== '' && Number.isFinite(+get('intlRatio'))
-          ? Math.min(1, Math.max(0, +get('intlRatio')))
-          : 0.35,
-    }
-    const compact = get('view') === 'cards'
-    const force = get('refresh') === '1' || req.body?.refresh === true
-    const cursor = force ? null : cursorFor(get('cursor'))
-    const refreshSources = () => chooseProviders(kind, language, category).map(refresh).filter(Boolean)
-    const online = !cursor && process.env.LIBRARY_NETWORK !== 'off'
-    if (online && force && !compact) {
-      const pending = refreshSources()
-      if (pending.length) await Promise.race([Promise.all(pending), new Promise((r) => setTimeout(r, 850))])
-    }
-    const seed = (cursor?.seed || get('seed') || new Date().toISOString().slice(0, 10)).slice(0, 48)
-    const at = cursor?.at || Date.now()
-    const rawTaste = get('taste').slice(0, 1500)
-    const idsOnly = (value, max) =>
-      Array.isArray(value) ? value.slice(0, max).filter((id) => typeof id === 'string' && id.length <= 80) : []
-    const seen = idsOnly(req.body?.seenIds, 80)
-    const recent = idsOnly(req.body?.recentIds, 40)
-    const key = JSON.stringify([kind, category, language, mood, q, mode, prefs, rawTaste, seed, at, seen, recent])
-    let result = cursor && rankings.get(key)
-    if (!result) {
-      const all = collect(kind, language, prefs, at)
-      const counts = Object.create(null)
-      const moodCounts = Object.create(null)
-      const matchesTopic = (item) =>
-        category === 'all' || item.category === category || item.tags?.includes(category)
-      let pool = all.filter((item) => {
-        const topicMatch = matchesTopic(item)
-        const moodMatch = !mood || item.mood === mood
-        if (topicMatch && item.mood) moodCounts[item.mood] = (moodCounts[item.mood] || 0) + 1
-        if (moodMatch) counts[item.category] = (counts[item.category] || 0) + 1
-        return topicMatch && moodMatch
-      })
-      let detectedMode = mode === 'auto' ? 'name' : mode
-      let items
-      if (q) {
-        const byLanguage = parseLocale(q, LANGUAGES)
-        const byMood = parseLocale(q, MOODS)
-        if (byLanguage || byMood) {
-          pool = pool.filter((i) => (byLanguage ? i.language === byLanguage : i.mood === byMood))
-        } else {
-          const found = searchMemes(pool, q, { mode, regions: prefs.regions, languages: prefs.languages })
-          items = found.items
-          detectedMode = found.detectedMode
-        }
+      const b=req.body || req.query || Object.fromEntries(new URL(req.url||'/', 'http://localhost').searchParams)
+      if(Buffer.byteLength(JSON.stringify(b))>65536) fail(413,'Request too large.')
+      const legacy=b.feedVersion==null
+      if(!legacy && (b.feedVersion!==2||req.method!=='POST')) fail(400,'Unsupported feed version.')
+      const opts=filters(type,b)
+      const limit=Math.max(1,Math.min(40,Math.trunc(+b.limit)||20))
+      const scope=digest([opts,legacy,version,rows.filter(x=>eligible(x,Date.now(),sources)).map(x=>x.id)])
+      let offset=0,at=Date.now()
+      if(b.cursor && (!legacy || !b.refresh)){
+        let c
+        try{c=JSON.parse(Buffer.from(String(b.cursor).slice(0,500),'base64url'))}catch{}
+        if(!Number.isSafeInteger(c?.offset)||c.offset<=0||!Number.isSafeInteger(c.at)||c.at<1||c.at>Date.now()+60000)fail(400,'Invalid feed cursor.')
+        if(!legacy && (c.catalog!==version || scope!==c.scope || Date.now()-c.at>86400000))fail(410,'This feed has changed. Refresh for new picks.')
+        offset=legacy && opts.excludeIds.includes(c.last)?0:c.offset
+        at=c.at
       }
-      if (!items) {
-        const taste = tasteFrom(rawTaste)
-        taste.seen = new Set(seen)
-        items = rank(pool, { prefs, taste, seed, language, at })
+      const key=scope+at
+      let result=cache.get(key)
+      if(!result) {
+        result=buildPage(rows,{...opts,at,seed:opts.seed||String(at)},sources,legacy)
+        cache.set(key,result)
+        if(cache.size>24)cache.delete(cache.keys().next().value)
       }
-      // Start Clips with a playable file when one matches. Never override search relevance.
-      if (kind === 'video' && !q && items[0]?.embed) {
-        const pos = items.findIndex((i) => !i.embed && !seen.includes(i.id) && !recent.includes(i.id))
-        if (pos > 0) items.unshift(...items.splice(pos, 1))
-      }
-      if (kind === 'mixed' && category === 'all' && !q) {
-        const pos = items.findIndex((i) => i.videoUrl)
-        if (pos > 5) items.splice(5, 0, ...items.splice(pos, 1))
-      }
-      if (recent.length && !q) {
-        const prior = new Set(recent)
-        items = [...items.filter((i) => !prior.has(i.id)), ...items.filter((i) => prior.has(i.id))]
-        if (items.length > 1 && items[0].id === recent[0]) items.push(items.shift())
-      }
-      result = { items, counts, moodCounts, detectedMode }
-      rankings.set(key, result)
-      while (rankings.size > 24) rankings.delete(rankings.keys().next().value)
-    }
-    const excluded = new Set(
-      (Array.isArray(req.body?.excludeIds) ? req.body.excludeIds : get('exclude').slice(0, 20000).split(','))
-        .slice(0, 3000)
-        .filter((id) => typeof id === 'string' && id && id.length <= 80),
-    )
-    const available = result.items.filter((i) => !excluded.has(i.id))
-    // Clients may send a fixed hide list, or append every previously displayed id.
-    const offset = cursor && !excluded.has(cursor.last) ? cursor.offset : 0
-    const items = available.slice(offset, offset + limit).map(compact ? compactCard : present)
-    const remaining = Math.max(0, available.length - offset - items.length)
-    const nextCursor = remaining
-      ? Buffer.from(
-          JSON.stringify({ seed, at, offset: (cursor?.offset || 0) + items.length, last: items.at(-1)?.id }),
-        ).toString('base64url')
-      : null
-    const mixSummary = {}
-    for (const item of items) mixSummary[keyFor(item)] = (mixSummary[keyFor(item)] || 0) + 1
-    res.setHeader(
-      'Cache-Control',
-      req.method === 'POST' || q || rawTaste || force || excluded.size
-        ? 'private, no-store'
-        : 'public, max-age=45, stale-while-revalidate=180',
-    )
-    res.json({
-      items,
-      hasMore: Boolean(nextCursor),
-      nextCursor,
-      total: result.items.length,
-      totalEstimate: compact ? available.length : result.items.length,
-      unseenRemaining: remaining,
-      mixSummary,
-      categoryCounts: result.counts,
-      moodCounts: result.moodCounts,
-      detectedMode: result.detectedMode,
-    })
-    // Write the response before starting metadata I/O. Paging stays on its original snapshot.
-    if (online && (!force || compact)) setImmediate(refreshSources)
+      const total=result.items.length
+      if(!legacy && offset>total) fail(410,'Expired feed cursor.')
+      const items=result.items.slice(offset,offset+limit).filter(x=>eligible(x,Date.now(),sources)).map(b.view==='cards'?compactCard:present)
+      const next=offset+items.length
+      const nextCursor=next<total && items.length?Buffer.from(JSON.stringify({catalog:version,scope,at,offset:next,last:items.at(-1)?.id})).toString('base64url'):null
+      return res.json({...result,items,total,totalEstimate:total,version:2,catalogVersion:version,hasMore:!!nextCursor,nextCursor,
+        terminalReason:nextCursor?null:result.terminalReason,unseenRemaining:Math.max(0,total-next),mixSummary:{}})
+    } catch(e) {return res.status(e.status||500).json({error:e.status?e.message:'Feed unavailable.'})}
   }
 }

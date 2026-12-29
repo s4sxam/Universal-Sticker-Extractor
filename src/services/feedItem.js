@@ -2,6 +2,14 @@ const proxy = (endpoint, url) => '/api/' + endpoint + '?url=' + encodeURICompone
 
 // Rebuild same-origin file actions after the compact feed crosses the network.
 export function present(item) {
+  if (item.permissions) {
+    const allowed = item.permissions
+    const result = { ...item, sourceOnly: !allowed.download, proxyUrl: item.audioUrl || item.imageUrl,
+      previewProxyUrl: item.imageUrl, proxyVideoUrl: allowed.play ? item.videoUrl : undefined }
+    if (!allowed.download) delete result.downloadUrl
+    if (!allowed.shareLink) delete result.postUrl
+    return result
+  }
   if (item.audioUrl) return { ...item, proxyUrl: proxy('sound-fx-audio', item.audioUrl) }
   if (item.videoUrl)
     return {

@@ -53,7 +53,7 @@ export default function ShareCloudDialog({ item, onClose, notify }) {
       } else {
         await navigator.share(file ? { files: [file], title } : { url: link, title })
       }
-      item.onShared?.()
+      if(action!=='image')item.onShared?.(action)
     } catch (err) {
       if (err.name !== 'AbortError') setError('Couldn’t share directly. Save the file or copy the link below.')
     }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FolderPlus, Star } from 'lucide-react'
-import { recordTasteEvent, TASTE_DELTAS } from '../../services/tasteProfile'
+import { recordEvent } from '../../services/feedEvents'
 import Panel from '../dialogs/Panel'
 import { createCollection, listCollections, saveMemeToCollection } from '../../db/collections'
 
@@ -16,8 +16,8 @@ export default function CollectionPicker({ meme, blob = null, onClose, notify, o
   async function saveInto(col) {
     setBusy(true)
     try {
-      await saveMemeToCollection(col.id, meme, blob)
-      if(meme.source && !blob) recordTasteEvent(meme, TASTE_DELTAS.save)
+      const saved=await saveMemeToCollection(col.id, meme, blob)
+      if(saved.firstMembership && meme.permissions?.saveReference) recordEvent(meme,'save')
       onSaved?.(meme.id)
       notify?.(`Saved to "${col.name}".`)
       onClose?.()

@@ -1,3 +1,4 @@
+import { allowLegacyFile } from './library/policy.js'
 import { libraryHandler } from './library/feed.js'
 import { parseByteRange, sanitizeRangeHeader } from './library/range.js'
 
@@ -159,6 +160,7 @@ function sendCachedAsset(req, res, cached) {
 
 export async function proxyMemeVideo(req, res) {
   if (!allowRead(req, res)) return
+  if (!allowLegacyFile()) return res.status(400).send('Media unavailable. Use a current catalog item.')
   const checked = isSafeProxyTarget(getQueryParam(req, 'url'))
   if (!checked) {
     res.status(400).send('Invalid or disallowed meme video URL.')

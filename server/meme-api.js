@@ -1,3 +1,4 @@
+import { allowLegacyFile } from './library/policy.js'
 import { libraryHandler } from './library/feed.js'
 
 export const listMemes = libraryHandler('mixed')
@@ -157,6 +158,7 @@ async function fetchAndCacheImage(cacheKey) {
 
 export async function proxyMemeImage(req, res) {
   if (!allowRead(req, res)) return
+  if (!allowLegacyFile()) return res.status(400).send('Media unavailable. Use a current catalog item.')
   const safeUrl = isSafeMemeImageUrl(getQueryParam(req, 'url'))
   if (!safeUrl) {
     res.status(400).send('Invalid or disallowed meme image URL.')

@@ -1,5 +1,7 @@
 # Universal Sticker Extractor
 
+**Community feed build** — Run `npm ci` and `npm start` from this folder with Node 22.14 or newer. Open [Community](http://localhost:3000/shared). The production files are included. See [the setup guide](docs/MEDIA-LIBRARY.md) for Supabase, the optional API integrations, review, testing and rollback.
+
 Open a Telegram sticker ZIP, preview static and animated stickers, and batch-export them for use in other apps. You can also design stickers, memes, and Stories in the browser. Local ZIP extraction and editing stay on your device. You can share a meme file or copy its source link without signing in. Publishing a post and following creators use Google sign-in.
 
 **[Try the web app](https://telegram-sticker-extractor.vercel.app/)** · **[Download the offline edition](../../releases/latest)** · **[Run from source](#run-from-source)**
@@ -25,13 +27,13 @@ To try it without signing in, open the web app and click **Try sample pack**. Se
 - **Creative Tools**: Layered canvas (`konva` / `react-konva`), fonts, curved text, shapes, brushes, on-device background removal (`onnxruntime-web` / plain cutout), motion animations, **GIF/MP4/PNG/JPG/WebP/Story** export, IndexedDB autosave (**My stickers**), and portable `.zip` project backups.
 
 ### 3. Community and sharing
-- Open **Community** at `/shared`. Choose **Images**, **Clips**, or **Sound FX**, then filter by language, mood, and topic. Search in Bengali, Tamil, Telugu, Hindi, Malayalam, Marathi or English. Regional feeds include native writing, transliteration and mixed-language posts.
-- **For you** uses selected topics, regions, languages and interactions saved on this device. Online media loads from its source. The server includes a small searchable [index of real provider links](docs/MEDIA-LIBRARY.md).
-- In **Clips**, swipe vertically or use the arrow keys. Tap a direct clip to play or pause, double-tap to like and open fullscreen for speed, volume and looping. Embedded videos open with YouTube or Vimeo. Press **Play** on a sound to preview it.
+- Open **Community** at `/shared`. Browse 52 images, 52 clips and 48 generated sounds. The original pack includes Bengali and English captions. Language and mood filters carry between tabs.
+- **For you** uses your selected interests. With personalization on, it learns from qualified interactions and remembers the previous opening. When you reach the end, you can return to earlier picks.
+- In **Clips**, swipe vertically or use the arrow keys. Tap a direct clip to play or pause, double-tap to like and open fullscreen for speed, volume and looping. Press **Play** on a sound to preview it.
 - The feed loads smaller pages on slower connections and remembers recent results within the tab. While a direct clip plays, it buffers up to two upcoming clips on slow links and three on faster ones. Save-Data and reduced motion turn off video preloading. See [playback, recommendations and data use](docs/MEDIA-LIBRARY.md#watching-clips).
 - Community publishing and following creators use Google sign-in. Browsing the library works without signing in.
 - Publish creations directly from **Studio** (via the top-bar **Share** button or Export), from the **Pack Inspector**, or by uploading an image directly on **`/shared`**.
-- Choose **Public** (listed in the Community Gallery at `/shared`) or **Unlisted** (accessible via `/share/:id`), add captions and up to 5 tags, like community stickers, manage visibility or delete your own uploads, and open any shared sticker directly in **Sticker Studio** for remixing.
+- Choose **Public** (requires review for the shared feed) or **Unlisted** (accessible via `/share/:id`), add captions and up to 5 tags, like community stickers, manage visibility or delete your own uploads, and open any shared sticker directly in **Sticker Studio** for remixing.
 
 ### 4. Navigation, PWA & SEO
 - Organized **three-line mobile navigation drawer** with a top **Home** button, categorized *Create*, *Library & Community*, and *Guides & Support* sections, Google account card, theme switcher, language toggle, and PWA install prompt.

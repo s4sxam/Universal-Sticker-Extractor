@@ -1,12 +1,13 @@
 // Builds the first-page metadata index. No image, audio or video bytes are copied.
+import { approvedProvider } from '../server/library/policy.js'
 import { readFile, writeFile } from 'node:fs/promises'
 import { providers, fetchProvider } from '../server/library/providers.js'
 
 const file = new URL('../server/library/index.json', import.meta.url)
 const index = JSON.parse(await readFile(file, 'utf8').catch(() => '{}'))
 const selected = process.argv.slice(2)
-const queue = providers.filter((p) => !selected.length || selected.includes(p.key))
-if (!queue.length) throw new Error('Unknown provider')
+const queue = providers.filter((p) => approvedProvider(p.key) && !['imgflip','memegen','freesound'].includes(p.key) && selected.includes(p.key) && process.env.LIBRARY_NETWORK === 'on')
+if (!queue.length) throw new Error('No reviewed provider selected for network ingest')
 
 await Promise.all(
   [1, 2, 3].map(async () => {

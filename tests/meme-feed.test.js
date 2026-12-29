@@ -1,6 +1,6 @@
+import { listMemes, listSoundFx, listVideoMemes } from './fixtures/legacy-feed.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { listMemes } from '../server/meme-api.js'
 import { redditVideo } from '../server/video-memes.js'
 
 async function feed(params = {}) {

@@ -10,7 +10,7 @@ export function clipPolicy(connection, reducedMotion = false, online = true) {
 export function upcomingClips(items, current, depth) {
   const urls = new Set()
   for (const item of items.slice(current + 1, current + 1 + depth)) {
-    if (item.embed || item.sensitive || !item.videoUrl?.startsWith('https://')) continue
+    if (item.embed || item.sensitive || !isClipUrl(item.videoUrl)) continue
     if (item.videoUrl !== items[current]?.videoUrl) urls.add(item.videoUrl)
   }
   return [...urls]
@@ -137,3 +137,5 @@ export function createClipBuffer(makeVideo = () => document.createElement('video
     },
   }
 }
+
+export const isClipUrl = url => Boolean(url?.startsWith('https://') || /^\/api\/feed-asset\?id=[a-zA-Z0-9_-]+&action=play$/.test(url))

@@ -266,8 +266,8 @@ function sortByNewest(docs) {
   })
 }
 
-export async function fetchPublicStickers(maxItems = 36) {
-  if (supabase) return listPosts({ maxItems })
+export async function fetchPublicStickers(maxItems = 36, owners) {
+  if (supabase) return listPosts({ maxItems, owners })
   const path = 'sharedStickers'
   try {
     const q = query(

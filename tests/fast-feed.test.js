@@ -17,7 +17,9 @@ import {
   diversifyFeed,
   createEmptyTasteProfile,
 } from '../src/services/tasteProfile.js'
-import { listVideoMemes } from '../server/video-meme-api.js'
+import { libraryHandler } from '../server/library/feed.js'
+import { fixture } from './fixtures/feed.js'
+const listVideoMemes=libraryHandler('video',fixture(140),{fixture:{mode:'rankable',reviewed:true}})
 
 process.env.LIBRARY_NETWORK = 'off'
 const key = feedKey({ media: 'video', language: 'bn', prefs: {} })
@@ -55,7 +57,7 @@ test('a preload and a remount reuse one lookup even when the initial subscriber 
   assert.equal(fetch.mock.callCount(), 1)
   assert.equal(a, b)
   assert.equal(readFeed(key), b)
-  assert.ok(b.items[0].proxyVideoUrl.startsWith('/api/meme-video?url='))
+  assert.equal(b.items[0].proxyVideoUrl,b.items[0].videoUrl)
   assert.equal(readFeed(feedKey({ media: 'video', language: 'ta', prefs: {} })), null)
   clearFeedCache()
   assert.equal(readFeed(key), null)
@@ -138,9 +140,9 @@ test('an exact search is not stored across tab reloads', async (t) => {
   await firstPage(queryKey, controller().signal)
   assert.equal(session.size, 0)
   await firstPage(key, controller().signal)
-  assert.equal(session.size, 2)
+  assert.equal(session.size, 0)
   const { readFeed: reload } = await import('../src/services/feedLoader.js?reload')
-  assert.ok(reload(key).items.length)
+  assert.equal(reload(key), null)
   assert.equal(reload(queryKey), null)
 })
 

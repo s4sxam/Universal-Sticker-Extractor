@@ -14,7 +14,8 @@ import useMemeFeed from '../../hooks/useMemeFeed'
 import { formatPrefsBadge } from '../../services/regionMix'
 import { outputName } from '../../services/renameOps'
 import { saveFile } from '../../services/sheetOps'
-import { recordTasteEvent, TASTE_DELTAS } from '../../services/tasteProfile'
+import { recordEvent, exposureTracker } from '../../services/feedEvents'
+import { FeedEnd, WhyCard } from './FeedControls'
 import { LANGUAGES, moodName } from '../../data/library'
 import LibraryFilters from './LibraryFilters'
 
@@ -39,6 +40,7 @@ function release(audio) {
 }
 
 export default function SoundFxTab({
+  routeQuery='',
   prefs,
   notify,
   onOpenPrefs,
@@ -48,8 +50,8 @@ export default function SoundFxTab({
   category,
   onCategory,
 }) {
-  const [query, setQuery] = useState('')
-  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState(routeQuery)
+  const [search, setSearch] = useState(routeQuery)
   const [playing, setPlaying] = useState('')
   const [buffering, setBuffering] = useState(false)
   const [busyId, setBusyId] = useState('')
@@ -57,7 +59,7 @@ export default function SoundFxTab({
   const audioRef = useRef(null)
   const progress = useRef(null)
   const sentinel = useRef(null)
-  const { items, refresh, loadMore, status, error, hasMore, counts, moodCounts, margin, offline } = useMemeFeed({
+  const { items, end, refresh, loadMore, status, error, hasMore, counts, moodCounts, margin, offline } = useMemeFeed({
     active: true,
     media: 'audio',
     prefs,
@@ -105,6 +107,13 @@ export default function SoundFxTab({
     return () => observer.disconnect()
   }, [status, hasMore, loadMore, items.length, margin])
 
+  useEffect(()=>{
+    function suspend(){if(document.hidden)stop()}
+    document.addEventListener('visibilitychange',suspend)
+    return ()=>document.removeEventListener('visibilitychange',suspend)
+  },[])
+  useEffect(()=>{if(playing&&!items.some(x=>x.id===playing))stop()},[items,playing])
+
   function toggle(item) {
     if (playing === item.id) return stop()
     stop()
@@ -113,6 +122,8 @@ export default function SoundFxTab({
     setBuffering(true)
     // Each selection owns its player. A late rejection from the last play()
     // must never stop the next item or show a second error toast.
+    if(!item.permissions?.play)return stop()
+    const tracker=exposureTracker((action,timing)=>recordEvent(item,action,undefined,timing),true)
     const start = (useProxy) => {
       const audio = new Audio()
       audioRef.current = audio
@@ -120,16 +131,17 @@ export default function SoundFxTab({
       audio.onplaying = () => {
         if (audioRef.current !== audio) return
         setBuffering(false)
-        recordTasteEvent(item, TASTE_DELTAS.dwell)
+        tracker.sample(audio,!document.hidden)
       }
       audio.ontimeupdate = () => {
+        tracker.sample(audio,!document.hidden&&audioRef.current===audio)
         if (audioRef.current === audio && progress.current && audio.duration > 0) {
           progress.current.style.width = Math.min(100, (100 * audio.currentTime) / audio.duration) + '%'
         }
       }
       audio.onended = () => {
         if (audioRef.current === audio) {
-          if (!document.hidden) recordTasteEvent(item, TASTE_DELTAS.complete)
+          tracker.sample(audio,!document.hidden,true)
           stop()
         }
       }
@@ -151,15 +163,15 @@ export default function SoundFxTab({
   }
 
   async function download(item) {
-    if (!item.proxyUrl?.startsWith('/api/sound-fx-audio?')) return
+    if(!item.permissions?.download||!item.downloadUrl)return
     setBusyId(item.id)
     try {
-      const response = await fetch(item.proxyUrl)
+      const response = await fetch(item.downloadUrl)
       if (!response.ok) throw Error()
       const blob = await response.blob()
       if (!blob.size || !/^(audio\/|application\/ogg)/.test(blob.type)) throw Error()
-      saveFile(blob, outputName(item.title, item.format === 'wav' ? 'wav' : 'mp3'))
-      recordTasteEvent(item, TASTE_DELTAS.download)
+      saveFile(blob, outputName(item.title, blob.type === 'audio/wav' ? 'wav' : 'mp3'))
+      recordEvent(item,'download')
       notify?.('Sound FX downloaded.')
     } catch {
       notify?.('Download failed. Try the source link.', true)
@@ -237,7 +249,7 @@ export default function SoundFxTab({
       />
       {offline && (
         <p className="feed-offline" role="status">
-          Showing saved results.{' '}
+          Offline · Showing the last available results.{' '}
           <button onClick={reload} type="button">
             Retry
           </button>
@@ -257,7 +269,7 @@ export default function SoundFxTab({
             Retry
           </button>
         </div>
-      ) : !items.length ? (
+      ) : !items.length && (end?.caughtUp||end?.paused)? null : !items.length ? (
         <div className="shared-empty">
           <h2>No matching sounds</h2>
           <p>Try another mood or search term.</p>
@@ -308,6 +320,7 @@ export default function SoundFxTab({
                       <span key={active ? 'on' : 'off'} ref={active ? progress : null} style={{ width: 0 }} />
                     </div>
                   </div>
+                  <WhyCard item={item}/>
                   {item.sourceOnly ? (
                     <a
                       className="sfx-dl-btn"
@@ -344,6 +357,7 @@ export default function SoundFxTab({
           )}
         </>
       )}
+      <FeedEnd state={end} onClear={()=>filters('clear')}/>
     </section>
   )
 }

@@ -1,0 +1,9 @@
+.feed-dialog.klipy-picker{width:min(54rem,94vw);max-height:86dvh;overscroll-behavior:contain}
+.klipy-picker :is(header,footer,form){display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;justify-content:space-between}
+.klipy-picker :is(input,select){font:inherit;border:1px solid #8888;border-radius:.7rem;padding:.65rem;min-width:0;background:inherit;color:inherit}
+.klipy-picker input{flex:1 1 10rem}
+.klipy-results{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));margin:1rem 0}
+.klipy-results article{min-width:0}
+.klipy-results :is(img,video){background:#121212;display:block;object-fit:contain;width:100%;aspect-ratio:1/1;border-radius:1rem}
+.klipy-results footer button{font-size:.8rem;min-height:2.75rem}
+.klipy-picker [role=status]:not(:empty){margin-top:.8rem}

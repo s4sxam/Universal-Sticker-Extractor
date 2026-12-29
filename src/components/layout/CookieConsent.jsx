@@ -5,23 +5,7 @@ import { Cookie, SlidersHorizontal, X } from 'lucide-react'
 const STORAGE_KEY = 'sticker-cookie-consent'
 const COOKIE_NAME = 'sticker_consent'
 
-function readSavedConsent() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed.preferences === 'boolean') {
-        return { essential: true, preferences: parsed.preferences }
-      }
-    }
-    const match = document.cookie.match(/(?:^|;\s*)sticker_consent=([^;]+)/)
-    if (match?.[1] === 'all') return { essential: true, preferences: true }
-    if (match?.[1] === 'essential') return { essential: true, preferences: false }
-  } catch {
-    // Storage may be restricted in private browsing
-  }
-  return null
-}
+import { readSavedConsent, forgetLearning } from '../../services/feedVisit'
 
 function writeConsent(preferences) {
   const value = preferences ? 'all' : 'essential'
@@ -71,6 +55,8 @@ export default function CookieConsent() {
 
   function applyChoice(allowPreferences) {
     writeConsent(allowPreferences)
+    if (!allowPreferences) forgetLearning()
+    else window.dispatchEvent(new Event('feed-scope'))
     setPreferences(allowPreferences)
     setVisible(false)
     if (dialog.current?.open) dialog.current.close()

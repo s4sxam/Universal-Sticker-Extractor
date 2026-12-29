@@ -42,9 +42,11 @@ export function PrivacyPage() {
       <p>The website caches app files for offline use. Opening a ZIP from the system share menu can temporarily place it in local Cache Storage until pickup completes.</p>
     </section>
     <section>
-      <h2>Optional accounts, cloud sharing &amp; meme proxy</h2>
+      <h2>Optional accounts, sharing and recommendations</h2>
       <p>Core ZIP extraction and Studio editing require no account. If you sign in with Google, this site stores your account, creator profile, shared stickers, likes, and follows with its configured community provider (Supabase or Firebase). You can edit visibility or delete your shared stickers at any time.</p>
-      <p>When browsing Popular Memes or fetching a link via <code>/api/fetch-meme</code>, our server proxies public HTTPS meme feeds and images (with SSRF, MIME, and size protections) so your browser avoids cross-origin blocks. Fetched URL bytes are returned directly with <code>no-store</code> headers and are not saved to user accounts.</p>
+      <p>Community sends your selected filters and searches to the feed service. Shared feeds use a first-party session cookie for guests. A server can keep a page order for up to a day to prevent repeats. Hidden items and blocked creators stay in your browser and their IDs are used to exclude results.</p>
+      <p>If you turn on device personalization, the app remembers the previous opening for a day, recent views for seven days and interest weights until you reset them. Limited IDs and weights are sent with feed requests. Eligible signed-in users can opt into account sync separately. It sends views and actions to the account service. Use recommendation settings to reset or disable it.</p>
+      <p>Approved third-party previews load from their source. The optional KLIPY browser sends searches, a temporary identifier, shares and reports directly to KLIPY. Opening the link import tool sends the URL you provide to this site's fetch service.</p>
       <p>On deployments with Telegram import enabled, importing a public pack sends its name to the import service and Telegram. External services have their own privacy policies.</p>
     </section>
     <ReturnLink />

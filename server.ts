@@ -1,3 +1,7 @@
+import { providerFlags } from './server/feed/providers.js'
+import { endpoint } from './server/feed/handler.js'
+import { maintenance } from './server/feed/maintenance.js'
+import { asset } from './server/feed/asset.js'
 import express, { type Request, type Response } from 'express'
 import compression from 'compression'
 import fs from 'node:fs'
@@ -32,6 +36,12 @@ async function startServer() {
   app.use('/api/video-memes', express.json({ limit: '128kb' }))
   app.use('/api/sound-fx', express.json({ limit: '128kb' }))
 
+  for(const name of ['feed','feed-controls','feed-events','feed-reports']){
+    app.post('/api/'+name, express.json({ limit:name==='feed-events'?'32kb':'64kb' }), endpoint(name))
+  }
+  app.get('/api/feed-providers', providerFlags)
+  app.get('/api/feed-jobs', maintenance)
+  app.get('/api/feed-asset', asset)
   app.get('/api/memes', listMemes)
   app.post('/api/memes', listMemes)
   app.get('/api/meme-image', proxyMemeImage)
@@ -63,8 +73,9 @@ async function startServer() {
     })
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on http://0.0.0.0:${PORT}`)
+  const host=process.env.HOST||'0.0.0.0'
+  app.listen(PORT, host, () => {
+    console.log(`Server listening on http://${host}:${PORT}`)
   })
 }
 

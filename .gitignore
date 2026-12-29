@@ -2,4 +2,7 @@ node_modules
 standalone/
 dist
 .env
+.env.*
+!.env.example
 .DS_Store
+.feed-review/

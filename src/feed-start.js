@@ -1,8 +1,8 @@
 import { feedKey, firstPage, readFeed, networkPlan } from './services/feedLoader.js'
 import { loadMemePrefs } from './services/regionMix.js'
-import { loadTasteProfile } from './services/tasteProfile.js'
+import { allowedHere } from './services/feedVisit.js'
 import { LANGUAGES, MOODS, parseLocale } from './data/library.js'
-import { clipPolicy, releaseVideo } from './services/clipBuffer.js'
+import { clipPolicy, releaseVideo, isClipUrl } from './services/clipBuffer.js'
 
 // Start the visible direct clip alongside the app download. ClipMedia moves
 // this exact node into the interactive player, preserving its network buffer.
@@ -32,7 +32,7 @@ function showPoster(item, poster) {
   const pauseHidden = () => {
     if (document.hidden) video?.pause()
   }
-  if (policy.depth && !item.embed && item.videoUrl?.startsWith('https://')) {
+  if (policy.depth && !item.embed && isClipUrl(item.videoUrl)) {
     video = document.createElement('video')
     video.id = 'clip-first'
     video.playsInline = true
@@ -102,9 +102,8 @@ async function start() {
   const page = readFeed(key) || (await firstPage(key))
   if (media === 'audio' || href !== location.href || document.hidden || document.querySelector('.library-filters'))
     return
-  const hidden = new Set(loadTasteProfile().hiddenIds)
   const count = Math.min(networkPlan().posters, media === 'video' ? 1 : innerWidth < 760 ? 2 : 4)
-  for (const item of page.items.filter((i) => !hidden.has(i.id)).slice(0, count)) {
+  for (const item of page.items.filter((i) => allowedHere(i)).slice(0, count)) {
     if (item.sensitive) continue
     const url = item.previewProxyUrl || item.imageUrl
     if (!url) continue
@@ -115,6 +114,6 @@ async function start() {
     if (media === 'video') showPoster(item, poster)
   }
 }
-start().catch(() => {
+window.addEventListener('feed-viewer-ready', () => start().catch(() => {
   /* The mounted feed handles offline fallback and retry. */
-})
+}), {once:true})
