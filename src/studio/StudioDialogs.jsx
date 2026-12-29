@@ -7,6 +7,7 @@ import { blank, uid } from './model'
 import { flush, persistent, useBlobUrl } from './persistence'
 import { useStudio } from './store'
 import { dataUrlToBlob, fetchPublicStickers } from '../services/cloudShareOps'
+import BrandLoader from '../components/community/BrandLoader'
 
 const names = {
   templates: 'Meme templates', library: 'My stickers', photo: 'Upload meme or sticker', file: 'Project',
@@ -124,8 +125,8 @@ const shortcuts = [
   ['V', 'Move'], ['T', 'Text'], ['S', 'Shapes'], ['P', 'Draw'], ['B', 'Cutout'], ['X', 'Erase or restore'],
   ['[ / ]', 'Brush size or layer order'], ['Arrows', 'Nudge layer'], ['Shift + arrows', 'Nudge 10 px'],
   ['Ctrl/⌘ + D', 'Duplicate'], ['Delete', 'Remove layer'], ['Ctrl/⌘ + Z', 'Undo'],
-  ['Ctrl/⌘ + Shift + Z', 'Redo'], ['F2', 'Rename layer'], ['Space + drag', 'Pan'],
-  ['+ / − / 0', 'Zoom or reset'], ['?', 'Studio shortcuts'],
+  ['Ctrl/⌘ + Shift + Z / Y', 'Redo'], ['F2', 'Rename layer'], ['Space / Middle-drag', 'Pan'],
+  ['Ctrl/⌘ + scroll', 'Zoom at cursor'], ['+ / − / 0', 'Zoom or fit'], ['?', 'Studio shortcuts'],
 ]
 
 export default function StudioDialogs({ panel, show, openDoc, doc, addPhoto, addPhotos, slot, picker, camera, restore: restoreInput, saveBackup, tool }) {
@@ -283,7 +284,7 @@ export default function StudioDialogs({ panel, show, openDoc, doc, addPhoto, add
         <p>Upload PNG, JPG, WebP, GIF, AVIF, SVG or a Telegram sticker ZIP pack. Drop multiple files directly onto the canvas anytime.</p>
         {communityOpen && <>
           <h3>Community shared</h3>
-          {communityLoading ? <p role="status">Loading community stickers…</p> : !community.length ? <p>No shared stickers yet.</p> : (
+          {communityLoading ? <BrandLoader compact label="Loading community stickers…" /> : !community.length ? <p>No shared stickers yet.</p> : (
             <div className="st-pick">{community.map(item => <button key={item.id} onClick={() => pickCommunity(item)} title={item.title}>
               <img src={item.previewDataUrl} alt="" /><span dir="auto">{item.title}</span>
             </button>)}</div>

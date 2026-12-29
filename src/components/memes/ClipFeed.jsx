@@ -366,9 +366,6 @@ export default function ClipFeed({
         >
           <ArrowUp />
         </button>
-        <span aria-live="polite" aria-atomic="true">
-          {current + 1} / {Math.max(total || 0, items.length)}
-        </span>
         {last && !hasMore ? (
           <button type="button" aria-label="Refresh clips" title="Refresh clips" onClick={onRefresh}>
             <RefreshCw />

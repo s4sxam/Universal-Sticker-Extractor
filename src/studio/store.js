@@ -14,12 +14,19 @@ export const useStudio = create((set, get) => ({
   commit(label, mutate, key) {
     const { history } = get()
     try {
-      const changed = mutate(history.present)
-      if (!changed || changed === history.present) return
-      const doc = { ...changed, updatedAt: Date.now(), assets: usedAssets(changed) }
+      const prev = history.present
+      const changed = mutate(prev)
+      if (!changed || changed === prev) return
+      const assetsChanged = changed.assets !== prev.assets
+      const maybeRemoved = changed.nodes.length < prev.nodes.length ||
+        changed.nodes.some((n, i) => prev.nodes[i]?.maskAssetId && !n.maskAssetId)
+      const assets = (assetsChanged || maybeRemoved) ? usedAssets(changed) : prev.assets
+      const doc = { ...changed, updatedAt: Date.now(), assets }
       limitCheck(doc)
-      const bytes = Object.values(doc.assets).reduce((n, item) => n + item.blob.size, 0)
-      if (bytes > MAX_BYTES) throw new Error('This project is too large. Remove an image to continue.')
+      if (assetsChanged) {
+        const bytes = Object.values(assets).reduce((n, item) => n + item.blob.size, 0)
+        if (bytes > MAX_BYTES) throw new Error('This project is too large. Remove an image to continue.')
+      }
       const next = historyReducer(history, { type: 'push', label, key, doc, time: Date.now() })
       set(state => ({ history: next, message: label, revision: state.revision + 1, saveState: 'pending',
         selection: state.selection.filter(id => next.present.nodes.some(n => n.id === id)) }))

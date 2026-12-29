@@ -115,8 +115,7 @@ export default function MemeViewer({
                 </a>
               ) : (
                 item?.source
-              )}{' '}
-              {items.length > 1 && ' · ' + (index + 1) + ' / ' + items.length}
+              )}
             </span>
           </div>
           {!isVideo && !hidden && !failed && (

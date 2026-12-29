@@ -45,7 +45,6 @@ export default function LibraryFilters({
           {Object.entries(MOODS).map(([id, [name]]) => (
             <option key={id} value={id} disabled={Boolean(moodCounts && !moodCounts[id] && mood !== id)}>
               {name}
-              {moodCounts?.[id] ? ' (' + moodCounts[id] + ')' : ''}
             </option>
           ))}
         </select>
@@ -59,7 +58,6 @@ export default function LibraryFilters({
             .map(([id, label]) => (
               <option value={id} key={id}>
                 {label}
-                {counts[id] ? ' (' + counts[id] + ')' : ''}
               </option>
             ))}
         </select>

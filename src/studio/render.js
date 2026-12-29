@@ -16,6 +16,50 @@ export function encode(c, type = 'image/png') {
 }
 
 const sources = new WeakMap()
+const assetIds = new WeakMap()
+let nextAssetId = 1
+function blobKey(asset) {
+  if (!asset?.blob) return ''
+  let id = assetIds.get(asset.blob)
+  if (!id) { id = nextAssetId++; assetIds.set(asset.blob, id) }
+  return id
+}
+
+function pointsHash(pts) {
+  if (!pts?.length) return ''
+  const len = pts.length
+  let h = len | 0
+  const stride = Math.max(1, Math.floor(len / 24))
+  for (let i = 0; i < len; i += stride) {
+    h = (Math.imul(h, 31) + Math.round(pts[i] * 10)) | 0
+  }
+  return len + ':' + h + ':' + Math.round(pts[len - 1] * 10)
+}
+
+export function paintSignature(n, assets) {
+  if (!n) return ''
+  const parts = [
+    n.type, n.width, n.height,
+    n.fill, n.gradient, n.gradientColor, n.stroke, n.strokeWidth, n.corner,
+    n.outline, n.outlineColor, n.borderStyle, n.edgeColor,
+  ]
+  if (n.type === 'text') {
+    parts.push(n.text, n.font, n.fontSize, n.fit, n.uppercase, n.bold, n.italic, n.align, n.leading, n.spacing, n.curve, n.pill, n.pillColor)
+  } else if (n.type === 'shape') {
+    parts.push(n.shape)
+  } else if (n.type === 'drawing') {
+    parts.push(n.brush, n.weight, pointsHash(n.points))
+  } else if (n.type === 'image') {
+    parts.push(
+      blobKey(assets?.[n.assetId]), blobKey(assets?.[n.maskAssetId]),
+      n.cover, n.crop, n.brightness, n.contrast, n.saturation, n.hue,
+      n.sepia, n.invert, n.blur, n.pixelate, n.posterize,
+      n.tint, n.tintOpacity, n.scanlines, n.vignette,
+    )
+  }
+  return parts.join('|')
+}
+
 export async function decode(blob) {
   if (!sources.has(blob)) {
     const loading = (async () => {
@@ -261,7 +305,7 @@ async function paintPhoto(ctx, n, assets, w, h, showMask) {
   }
 }
 
-function outline(ctx, size, color) {
+function outline(ctx, size, color, fast = false) {
   const { width, height } = ctx.canvas
   const mask = canvas(width, height)
   const m = mask.getContext('2d')
@@ -269,7 +313,9 @@ function outline(ctx, size, color) {
   ctx.globalCompositeOperation = 'destination-over'
   for (let filled = 0; filled < size;) {
     const radius = Math.min(size - filled, filled + 1)
-    const steps = Math.max(16, Math.ceil(Math.PI * radius))
+    const steps = fast
+      ? Math.min(16, Math.max(8, Math.ceil(Math.PI * radius * 0.45)))
+      : Math.max(16, Math.ceil(Math.PI * radius))
     for (let i = 0; i < steps; i++) {
       const angle = i / steps * 2 * Math.PI
       ctx.drawImage(mask, Math.cos(angle) * radius, Math.sin(angle) * radius)
@@ -284,7 +330,51 @@ function outline(ctx, size, color) {
   mask.width = mask.height = 0
 }
 
-export async function raster(n, assets, limit = 2048, showMask = false) {
+const MAX_RASTER_CACHE = 32
+const rasterCache = new Map()
+const rasterInflight = new Map()
+
+function cacheGet(key) {
+  const hit = rasterCache.get(key)
+  if (!hit) return null
+  rasterCache.delete(key)
+  rasterCache.set(key, hit)
+  return hit
+}
+
+function cacheSet(key, value) {
+  rasterCache.set(key, value)
+  if (rasterCache.size > MAX_RASTER_CACHE) {
+    const oldest = rasterCache.keys().next().value
+    rasterCache.delete(oldest)
+  }
+}
+
+export async function raster(n, assets, limit = 2048, showMask = false, options = {}) {
+  const fast = !!options.fast
+  const useCache = !options.noCache && limit <= 1200
+  const key = useCache ? `${paintSignature(n, assets)}#${limit}#${showMask ? 1 : 0}#${fast ? 1 : 0}` : ''
+  if (useCache) {
+    const hit = cacheGet(key)
+    if (hit) return hit
+    const inflight = rasterInflight.get(key)
+    if (inflight) return inflight
+  }
+  const job = rasterUncached(n, assets, limit, showMask, fast)
+  if (useCache) {
+    rasterInflight.set(key, job)
+    try {
+      const result = await job
+      cacheSet(key, result)
+      return result
+    } finally {
+      rasterInflight.delete(key)
+    }
+  }
+  return job
+}
+
+async function rasterUncached(n, assets, limit = 2048, showMask = false, fast = false) {
   if (n.type === 'text') await document.fonts?.load(font(n, n.fontSize), n.text).catch(() => {})
   const w = n.width, h = n.height
   const border = clamp(n.outline || 0, 0, 40)
@@ -332,7 +422,7 @@ export async function raster(n, assets, limit = 2048, showMask = false) {
     const original = canvas(image.width, image.height)
     original.getContext('2d').drawImage(image, 0, 0)
     const main = n.outlineColor || '#ffffff'
-    if (n.borderStyle === 'Double') outline(ctx, border * scale * 1.65, n.edgeColor || '#191919')
+    if (n.borderStyle === 'Double') outline(ctx, border * scale * 1.65, n.edgeColor || '#191919', fast)
     if (n.borderStyle === 'Glow') {
       ctx.shadowColor = main
       ctx.shadowBlur = border * scale * 1.5
@@ -350,12 +440,12 @@ export async function raster(n, assets, limit = 2048, showMask = false) {
         outer.getContext('2d').drawImage(image, 0, 0)
         ctx.clearRect(0, 0, image.width, image.height)
         ctx.drawImage(original, 0, 0)
-        outline(ctx, border * scale, color)
+        outline(ctx, border * scale, color, fast)
         ctx.globalCompositeOperation = 'destination-over'
         ctx.drawImage(outer, 0, 0)
         ctx.globalCompositeOperation = 'source-over'
         outer.width = outer.height = 0
-      } else outline(ctx, border * scale, color)
+      } else outline(ctx, border * scale, color, fast)
     }
     ctx.drawImage(original, 0, 0)
     original.width = original.height = 0

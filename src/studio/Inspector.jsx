@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Lock, Trash2, Unlock } from 'lucide-react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Lock, PanelRightClose, Trash2, Unlock } from 'lucide-react'
 import { useStudio } from './store'
-import { clamp, layoutSelection, uid } from './model'
-import { fonts, raster } from './render'
+import { layoutSelection, uid } from './model'
+import { fonts, paintSignature, raster } from './render'
 import { captionModes, shapes, stamps, resizeDoc } from './templates'
 import { filterCategories, filterPatch, filterZero, memeFilters } from './filters'
 import { TYPOGRAPHY_PRESETS } from './typographyPresets'
@@ -29,8 +29,49 @@ function Color({ label, value, change }) {
 }
 
 function Slider({ label, value, change, min = 0, max = 100, step = 1 }) {
-  return <label className="st-range">{label}<output>{Number(value.toFixed(2))}</output>
-    <input type="range" value={value} min={min} max={max} step={step} onChange={e => change(Number(e.target.value))}/>
+  const [draft, setDraft] = useState(null)
+  const raf = useRef(0)
+  const nextVal = useRef(value)
+  const latestChange = useRef(change)
+  latestChange.current = change
+
+  useEffect(() => () => { if (raf.current) cancelAnimationFrame(raf.current) }, [])
+
+  const shown = draft ?? value
+  const flushChange = val => {
+    nextVal.current = val
+    if (raf.current) return
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0
+      latestChange.current(nextVal.current)
+    })
+  }
+  const finish = () => {
+    if (raf.current) {
+      cancelAnimationFrame(raf.current)
+      raf.current = 0
+      latestChange.current(nextVal.current)
+    }
+    setDraft(null)
+  }
+
+  return <label className="st-range">{label}<output>{Number(shown.toFixed(2))}</output>
+    <input
+      type="range"
+      value={shown}
+      min={min}
+      max={max}
+      step={step}
+      onChange={e => {
+        const v = Number(e.target.value)
+        setDraft(v)
+        flushChange(v)
+      }}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+      onKeyUp={finish}
+      onBlur={finish}
+    />
   </label>
 }
 
@@ -49,25 +90,41 @@ function Toggle({ label, value, change }) {
   return <label className="st-check"><input type="checkbox" checked={!!value} onChange={e => change(e.target.checked)} />{label}</label>
 }
 
-function Thumbnail({ n, assets }) {
+const Thumbnail = memo(function Thumbnail({ n, asset, maskAsset }) {
   const ref = useRef(null)
+  const assets = useMemo(() => {
+    const map = {}
+    if (n.assetId && asset) map[n.assetId] = asset
+    if (n.maskAssetId && maskAsset) map[n.maskAssetId] = maskAsset
+    return map
+  }, [n.assetId, asset, n.maskAssetId, maskAsset])
+  const sig = useMemo(() => paintSignature(n, assets), [n, assets])
+  const nodeRef = useRef(n)
+  nodeRef.current = n
+
   useEffect(() => {
     let current = true
-    const timer = setTimeout(() => raster(n, assets, 60).then(({ image }) => {
-      if (!current) return
+    const timer = setTimeout(() => raster(nodeRef.current, assets, 60, false, { fast: true }).then(({ image }) => {
+      if (!current || !ref.current) return
       const ctx = ref.current.getContext('2d')
+      if (!ctx) return
       const size = 48 / Math.max(image.width, image.height)
       const w = image.width * size, h = image.height * size
       ctx.clearRect(0, 0, 48, 48)
       ctx.drawImage(image, (48 - w) / 2, (48 - h) / 2, w, h)
-    }).catch(() => {}), 100)
+    }).catch(() => {}), 80)
     return () => { current = false; clearTimeout(timer) }
-  }, [n, assets])
+  }, [sig, assets])
   return <canvas ref={ref} width="48" height="48" aria-hidden="true"/>
-}
+})
 
 function Layers({ doc, selected, setTab }) {
-  const { commit, patch, selection, select, duplicate, remove } = useStudio()
+  const commit = useStudio(s => s.commit)
+  const patch = useStudio(s => s.patch)
+  const selection = useStudio(s => s.selection)
+  const select = useStudio(s => s.select)
+  const duplicate = useStudio(s => s.duplicate)
+  const remove = useStudio(s => s.remove)
   const [multi, setMulti] = useState(false)
   const drag = useRef(null)
   const reorder = (from, to) => commit('Reorder layers', d => {
@@ -89,7 +146,7 @@ function Layers({ doc, selected, setTab }) {
     else select(ids)
   }
   return <>
-    {!doc.nodes.length && <p>Add a photo, shape or text to create a layer.</p>}
+    {!doc.nodes.length && <p className="st-muted-note">Add a photo, shape or text to create a layer.</p>}
     <Toggle label="Select multiple" value={multi} change={setMulti}/>
     <div className="st-stack">{doc.nodes.slice().reverse().map((n, ix) => {
       const index = doc.nodes.length - ix - 1
@@ -100,22 +157,23 @@ function Layers({ doc, selected, setTab }) {
           drag.current = null
         }} onDragEnd={() => { drag.current = null }}>
         <button aria-current={selection.includes(n.id)} onClick={e => pick(n, e.shiftKey)} onDoubleClick={() => document.getElementById('layer-name')?.focus()}>
-          <Thumbnail n={n} assets={doc.assets}/><span dir="auto">{n.group ? '↳ ' : ''}{n.name || 'Layer'}</span>
+          <Thumbnail n={n} asset={n.assetId ? doc.assets[n.assetId] : undefined} maskAsset={n.maskAssetId ? doc.assets[n.maskAssetId] : undefined}/>
+          <span dir="auto">{n.group ? '↳ ' : ''}{n.name || 'Layer'}</span>
         </button>
         <button aria-label={(n.visible ? 'Hide ' : 'Show ') + n.name} aria-pressed={!n.visible}
-          onClick={() => patch([n.id], { visible: !n.visible }, 'Toggle visibility')}>{n.visible ? <Eye size={17}/> : <EyeOff size={17}/>}</button>
+          onClick={() => patch([n.id], { visible: !n.visible }, 'Toggle visibility')}>{n.visible ? <Eye size={16}/> : <EyeOff size={16}/>}</button>
         <button aria-label={(n.locked ? 'Unlock ' : 'Lock ') + n.name} aria-pressed={n.locked}
-          onClick={() => patch([n.id], { locked: !n.locked }, 'Toggle lock')}>{n.locked ? <Lock size={17}/> : <Unlock size={17}/>}</button>
+          onClick={() => patch([n.id], { locked: !n.locked }, 'Toggle lock')}>{n.locked ? <Lock size={16}/> : <Unlock size={16}/>}</button>
       </div>
     })}</div>
     {selected && <>
       <label className="st-field">Layer name<input id="layer-name" type="text" dir="auto" disabled={selected.locked} maxLength={96} value={selected.name}
         onChange={e => patch([selected.id], { name: e.target.value }, 'Rename layer', true)}/></label>
       <div className="st-actions">
-        <button title="Move up" aria-label="Move up" disabled={i === doc.nodes.length - 1} onClick={() => reorder(i, i + 1)}><ArrowUp size={17}/></button>
-        <button title="Move down" aria-label="Move down" disabled={i < 1} onClick={() => reorder(i, i - 1)}><ArrowDown size={17}/></button>
-        <button title="Duplicate" aria-label="Duplicate" onClick={duplicate}><Copy size={17}/></button>
-        <button title="Delete" aria-label="Delete" onClick={remove}><Trash2 size={17}/></button>
+        <button title="Move up" aria-label="Move up" disabled={i === doc.nodes.length - 1} onClick={() => reorder(i, i + 1)}><ArrowUp size={16}/></button>
+        <button title="Move down" aria-label="Move down" disabled={i < 1} onClick={() => reorder(i, i - 1)}><ArrowDown size={16}/></button>
+        <button title="Duplicate" aria-label="Duplicate" onClick={duplicate}><Copy size={16}/></button>
+        <button title="Delete" aria-label="Delete" onClick={remove}><Trash2 size={16}/></button>
       </div>
       <div className="st-actions">
         <button onClick={() => setTab('design')}>Edit</button>
@@ -126,7 +184,7 @@ function Layers({ doc, selected, setTab }) {
 }
 
 function CanvasPanel({ doc, view, setView, fillSlot }) {
-  const { commit } = useStudio()
+  const commit = useStudio(s => s.commit)
   const stage = doc.stage
   const resize = (w, h) => commit('Resize canvas', d => resizeDoc(d, w, h))
   const bg = color => commit('Change background', d => ({ ...d, stage: { ...d.stage, background: color } }), 'bg')
@@ -265,7 +323,7 @@ function TextControls({ n, prop, set, toggle, slider }) {
 }
 
 function QuickMemeEditor({ doc, fillSlot, editText, open }) {
-  const { patch } = useStudio()
+  const patch = useStudio(s => s.patch)
   const slots = doc.nodes.filter(n => n.slot)
   const texts = doc.nodes.filter(n => n.type === 'text' && !n.locked)
   const images = doc.nodes.filter(n => n.type === 'image' && !n.locked)
@@ -305,8 +363,8 @@ function QuickMemeEditor({ doc, fillSlot, editText, open }) {
   </details>
 }
 
-function FilterPanel({ n, doc, set, prop, slider, toggle, color }) {
-  const { patch } = useStudio()
+function FilterPanel({ n, doc, set, slider, toggle, color }) {
+  const patch = useStudio(s => s.patch)
   const [category, setCategory] = useState('All')
   const list = category === 'All' ? memeFilters : memeFilters.filter(f => f.category === category)
   const otherImages = doc.nodes.filter(item => item.type === 'image' && !item.locked)
@@ -356,7 +414,10 @@ function FilterPanel({ n, doc, set, prop, slider, toggle, color }) {
 }
 
 function Properties({ n, doc, fillSlot, editText, activate, setTab, applyCurve }) {
-  const { patch, selection, remove, duplicate } = useStudio()
+  const patch = useStudio(s => s.patch)
+  const selection = useStudio(s => s.selection)
+  const remove = useStudio(s => s.remove)
+  const duplicate = useStudio(s => s.duplicate)
   const set = (changes, label, merge) => patch([n.id], changes, label, merge)
   const prop = (key, value) => set({ [key]: value }, 'Change ' + key, true)
   const toggle = (label, key) => <Toggle label={label} value={n[key]} change={v => prop(key, v)}/>
@@ -372,8 +433,8 @@ function Properties({ n, doc, fillSlot, editText, activate, setTab, applyCurve }
   if (n.locked) return <><p>This layer is locked.</p><button className="secondary" onClick={() => prop('locked', false)}>Unlock</button></>
   return <>
     <div className="st-summary"><h3 dir="auto">{n.name || 'Layer'}</h3>
-      <button onClick={duplicate} title="Duplicate" aria-label="Duplicate layer"><Copy size={17}/></button>
-      <button onClick={remove} title="Delete" aria-label="Delete layer"><Trash2 size={17}/></button>
+      <button onClick={duplicate} title="Duplicate" aria-label="Duplicate layer"><Copy size={16}/></button>
+      <button onClick={remove} title="Delete" aria-label="Delete layer"><Trash2 size={16}/></button>
     </div>
     {slotTarget && <button className="primary" onClick={() => fillSlot(slotTarget)}>
       {slotTarget.type === 'image' ? 'Replace photo ' : 'Upload photo '}{slotTarget.slot}
@@ -385,7 +446,7 @@ function Properties({ n, doc, fillSlot, editText, activate, setTab, applyCurve }
       <button className="secondary" onClick={() => activate('cutout')}>Edit cutout</button>
       <Choice label="Shape crop" value={n.crop || 'None'} choices={['None', ...shapes]}
         onChange={v => prop('crop', v === 'None' ? '' : v)}/>
-      <FilterPanel {...{ n, doc, set, prop, slider, toggle, color }} />
+      <FilterPanel {...{ n, doc, set, slider, toggle, color }} />
     </>}
     {n.type !== 'image' && <>
       {color('Color', 'fill', '#ffcf48')}
@@ -424,88 +485,166 @@ function Properties({ n, doc, fillSlot, editText, activate, setTab, applyCurve }
   </>
 }
 
-export default function Inspector({ doc, tab, setTab, activate, settings: s, option, view, setView, addText, addShape,
-  insertCaption, fillSlot, editText, applyMask, applyCurve, makeSticker, busy }) {
-  const { selection, tool, patch, switchTool } = useStudio()
+export default function Inspector({
+  doc, tab, setTab, activate, settings: s, option, view, setView, addText, addShape,
+  insertCaption, fillSlot, editText, applyMask, applyCurve, makeSticker, busy,
+  collapsed, onToggleCollapse,
+}) {
+  const selection = useStudio(st => st.selection)
+  const tool = useStudio(st => st.tool)
+  const patch = useStudio(st => st.patch)
+  const switchTool = useStudio(st => st.switchTool)
+
   const selected = doc.nodes.find(n => n.id === selection.at(-1))
   const choose = (label, key, choices) => <Choice label={label} value={s[key]} choices={choices} onChange={v => option({ [key]: v })}/>
   const slide = (label, key, min, max, step) => <Slider label={label} value={s[key]} min={min} max={max} step={step} change={v => option({ [key]: v })}/>
   const toggle = (label, key) => <Toggle label={label} value={s[key]} change={v => option({ [key]: v })}/>
   const body = useRef(null)
+  const dragStart = useRef(null)
   const [sheet, setSheet] = useState('mid')
-  useEffect(() => { body.current.scrollTop = 0 }, [tool, tab, selected?.id])
+
+  useEffect(() => { if (body.current) body.current.scrollTop = 0 }, [tool, tab, selected?.id])
+
   const cycleSheet = () => setSheet(prev => prev === 'mid' ? 'full' : prev === 'full' ? 'min' : 'mid')
   const sheetLabel = sheet === 'full' ? 'Collapse properties panel' : sheet === 'min' ? 'Restore properties panel' : 'Expand properties panel'
-  return <aside className="st-inspect" data-sheet={sheet} aria-label="Studio properties">
-    <div className="st-tabs">
-      {['design', 'layers', 'canvas'].map(name => <button key={name} aria-pressed={tab === name} onClick={() => {
-        setTab(name)
-        if (name !== 'design') switchTool('move')
-        if (sheet === 'min') setSheet('mid')
-      }}>{name === 'design' ? 'Design' : name === 'layers' ? 'Layers' : 'Canvas'}</button>)}
-      <button type="button" className="st-sheet-toggle" aria-label={sheetLabel} title={sheetLabel} onClick={cycleSheet}>
-        {sheet === 'full' ? <ChevronDown size={18}/> : <ChevronUp size={18}/>}
-      </button>
-    </div>
-    <fieldset disabled={!!busy} ref={body} className="st-fields">
-      {tab === 'design' && tool === 'move' && <QuickMemeEditor doc={doc} fillSlot={fillSlot} editText={editText} open={!selected} />}
-      {(tab === 'canvas' || (tab === 'design' && tool === 'move' && !selected)) && doc.nodes.some(n => n.slot || n.type === 'text') &&
-        <><button className="primary" onClick={makeSticker}>Meme to sticker</button>
-          <p>Remove plain backgrounds and add a white outline to an Instagram PNG copy.</p></>}
-      {tab === 'layers' ? <Layers {...{ doc, selected, setTab }}/>
-      : tab === 'canvas' ? <CanvasPanel {...{ doc, view, setView, fillSlot }}/>
-      : tool === 'draw' ? <>
-        <h3>Draw</h3>
-        {choose('Brush', 'brush', ['Pen', 'Marker', 'Highlighter', 'Neon', 'Spray', 'Eraser'])}
-        <Color label="Ink" value={s.color} change={color => option({ color })}/>
-        {slide('Size', 'weight', 1, 170)}{slide('Opacity', 'opacity', .05, 1, .05)}{slide('Stabilizer', 'stabilizer', 0, 10)}
-        <button className="secondary" onClick={() => activate('move')}>Finish drawing</button>
-      </> : tool === 'cutout' ? selected?.type !== 'image' || selected.locked ? <>
-        <p>Choose an unlocked photo in Layers or add an image.</p>
-        <button className="secondary" onClick={() => activate('photo')}>Add photo</button>
-      </> : <>
-        <h3>Cutout</h3>
-        {selected.maskAssetId && <CutoutComparePreview node={selected} assets={doc.assets} />}
-        <div className="st-actions">
-          {import.meta.env.MODE !== 'standalone' && <button onClick={() => applyMask([], 'Auto')}>Auto cutout</button>}
-          <button onClick={() => applyMask([], 'Plain')}>Plain background</button>
-        </div>
-        {import.meta.env.MODE !== 'standalone' && <p>Auto cutout loads about 19 MB once. The photo stays on this device.</p>}
-        {choose('Tool', 'mode', ['Brush', 'Lasso', 'Wand'])}
-        {s.mode === 'Brush' && <>{slide('Size', 'size', 4, 200)}{slide('Hardness', 'hardness', 0, 100)}</>}
-        {s.mode === 'Wand' && <>{slide('Tolerance', 'tolerance', 0, 100)}{toggle('Contiguous', 'contiguous')}</>}
-        {s.mode === 'Lasso' && <>{slide('Feather', 'feather', 0, 50)}{toggle('Keep inside', 'inside')}</>}
-        {!(s.mode === 'Lasso' && s.inside) && <div className="st-actions">
-          <button aria-pressed={!s.restore} onClick={() => option({ restore: false })}>Erase</button>
-          <button aria-pressed={s.restore} onClick={() => option({ restore: true })}>Restore</button>
-        </div>}
-        {toggle('Show mask', 'showMask')}
-        {slide('Smoothing', 'smooth', 1, 3)}
-        <div className="st-actions">
-          <button onClick={() => applyMask([], 'Smooth')}>Smooth edges</button>
-          <button onClick={() => patch([selected.id], { maskAssetId: undefined, crop: '' }, 'Reset cutout')}>Reset</button>
-        </div>
-        <button className="secondary" onClick={() => activate('move')}>Done</button>
-      </> : tool === 'shape' ? <>
-        <h3>Shapes</h3>
-        {choose('Shape to draw', 'shape', shapes)}
-        <Color label="Fill" value={s.fill} change={fill => option({ fill })}/>
-        <p>Drag on the canvas or add a centered shape below.</p>
-        <div className="st-actions">{shapes.map(type => <button key={type} onClick={() => addShape({}, type)}>{type}</button>)}</div>
-        <h3>Stamps</h3>
-        <div className="st-actions">{stamps.map(type => <button key={type} onClick={() => addShape({ strokeWidth: 8 }, type)}>{type}</button>)}</div>
-      </> : <>
-        {tool === 'text' && <>
-          <button className="secondary" onClick={() => addText()}>Add text</button>
-          <details className="st-fold" open={selected?.type !== 'text'}>
-            <summary>Meme captions</summary>
-            <div className="st-actions">{captionModes.map(mode =>
-              <button key={mode} onClick={() => insertCaption(mode)}>{mode}</button>)}</div>
-          </details>
+
+  // Touch/pointer vertical drag snapping for mobile bottom sheet
+  const onHandleDown = e => {
+    dragStart.current = { y: e.clientY, sheet }
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+  }
+  const onHandleUp = e => {
+    if (!dragStart.current) return
+    const dy = e.clientY - dragStart.current.y
+    const from = dragStart.current.sheet
+    dragStart.current = null
+    if (Math.abs(dy) < 18) {
+      cycleSheet()
+      return
+    }
+    if (dy < -36) setSheet(from === 'min' ? 'mid' : 'full')
+    else if (dy > 36) setSheet(from === 'full' ? 'mid' : 'min')
+  }
+
+  return (
+    <aside
+      className="st-inspect"
+      data-sheet={sheet}
+      data-collapsed={collapsed ? 'true' : 'false'}
+      aria-label="Studio properties"
+      aria-hidden={collapsed ? 'true' : undefined}
+    >
+      <div
+        className="st-sheet-handle"
+        role="button"
+        tabIndex={0}
+        aria-label={sheetLabel}
+        onPointerDown={onHandleDown}
+        onPointerUp={onHandleUp}
+        onPointerCancel={() => { dragStart.current = null }}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycleSheet() }
+        }}
+      >
+        <span className="st-sheet-pill" aria-hidden="true" />
+      </div>
+      <div className="st-tabs" role="tablist" aria-label="Inspector sections">
+        {['design', 'layers', 'canvas'].map(name => (
+          <button
+            key={name}
+            role="tab"
+            aria-selected={tab === name}
+            aria-pressed={tab === name}
+            onClick={() => {
+              setTab(name)
+              if (name !== 'design') switchTool('move')
+              if (sheet === 'min') setSheet('mid')
+            }}
+          >
+            {name === 'design' ? 'Edit' : name === 'layers' ? 'Layers' : 'Canvas'}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="st-sheet-toggle"
+          aria-label={sheetLabel}
+          title={sheetLabel}
+          onClick={cycleSheet}
+        >
+          {sheet === 'full' ? <ChevronDown size={18}/> : <ChevronUp size={18}/>}
+        </button>
+        {onToggleCollapse && (
+          <button
+            type="button"
+            className="st-collapse-btn"
+            aria-label="Collapse inspector"
+            title="Collapse inspector"
+            onClick={onToggleCollapse}
+          >
+            <PanelRightClose size={17}/>
+          </button>
+        )}
+      </div>
+      <fieldset disabled={!!busy} ref={body} className="st-fields">
+        {tab === 'design' && tool === 'move' && <QuickMemeEditor doc={doc} fillSlot={fillSlot} editText={editText} open={!selected} />}
+        {(tab === 'canvas' || (tab === 'design' && tool === 'move' && !selected)) && doc.nodes.some(n => n.slot || n.type === 'text') &&
+          <><button className="primary" onClick={makeSticker}>Meme to sticker</button>
+            <p className="st-muted-note">Remove plain backgrounds and add a white outline to an Instagram PNG copy.</p></>}
+        {tab === 'layers' ? <Layers {...{ doc, selected, setTab }}/>
+        : tab === 'canvas' ? <CanvasPanel {...{ doc, view, setView, fillSlot }}/>
+        : tool === 'draw' ? <>
+          <h3>Draw</h3>
+          {choose('Brush', 'brush', ['Pen', 'Marker', 'Highlighter', 'Neon', 'Spray', 'Eraser'])}
+          <Color label="Ink" value={s.color} change={color => option({ color })}/>
+          {slide('Size', 'weight', 1, 170)}{slide('Opacity', 'opacity', .05, 1, .05)}{slide('Stabilizer', 'stabilizer', 0, 10)}
+          <button className="secondary" onClick={() => activate('move')}>Finish drawing</button>
+        </> : tool === 'cutout' ? selected?.type !== 'image' || selected.locked ? <>
+          <p className="st-muted-note">Choose an unlocked photo in Layers or add an image.</p>
+          <button className="secondary" onClick={() => activate('photo')}>Add photo</button>
+        </> : <>
+          <h3>Cutout</h3>
+          {selected.maskAssetId && <CutoutComparePreview node={selected} assets={doc.assets} />}
+          <div className="st-actions">
+            {import.meta.env.MODE !== 'standalone' && <button onClick={() => applyMask([], 'Auto')}>Auto cutout</button>}
+            <button onClick={() => applyMask([], 'Plain')}>Plain background</button>
+          </div>
+          {import.meta.env.MODE !== 'standalone' && <p className="st-muted-note">Auto cutout loads about 19 MB once. The photo stays on this device.</p>}
+          {choose('Tool', 'mode', ['Brush', 'Lasso', 'Wand'])}
+          {s.mode === 'Brush' && <>{slide('Size', 'size', 4, 200)}{slide('Hardness', 'hardness', 0, 100)}</>}
+          {s.mode === 'Wand' && <>{slide('Tolerance', 'tolerance', 0, 100)}{toggle('Contiguous', 'contiguous')}</>}
+          {s.mode === 'Lasso' && <>{slide('Feather', 'feather', 0, 50)}{toggle('Keep inside', 'inside')}</>}
+          {!(s.mode === 'Lasso' && s.inside) && <div className="st-actions">
+            <button aria-pressed={!s.restore} onClick={() => option({ restore: false })}>Erase</button>
+            <button aria-pressed={s.restore} onClick={() => option({ restore: true })}>Restore</button>
+          </div>}
+          {toggle('Show mask', 'showMask')}
+          {slide('Smoothing', 'smooth', 1, 3)}
+          <div className="st-actions">
+            <button onClick={() => applyMask([], 'Smooth')}>Smooth edges</button>
+            <button onClick={() => patch([selected.id], { maskAssetId: undefined, crop: '' }, 'Reset cutout')}>Reset</button>
+          </div>
+          <button className="secondary" onClick={() => activate('move')}>Done</button>
+        </> : tool === 'shape' ? <>
+          <h3>Shapes</h3>
+          {choose('Shape to draw', 'shape', shapes)}
+          <Color label="Fill" value={s.fill} change={fill => option({ fill })}/>
+          <p className="st-muted-note">Drag on the canvas or add a centered shape below.</p>
+          <div className="st-actions">{shapes.map(type => <button key={type} onClick={() => addShape({}, type)}>{type}</button>)}</div>
+          <h3>Stamps</h3>
+          <div className="st-actions">{stamps.map(type => <button key={type} onClick={() => addShape({ strokeWidth: 8 }, type)}>{type}</button>)}</div>
+        </> : <>
+          {tool === 'text' && <>
+            <button className="secondary" onClick={() => addText()}>Add text</button>
+            <details className="st-fold" open={selected?.type !== 'text'}>
+              <summary>Meme captions</summary>
+              <div className="st-actions">{captionModes.map(mode =>
+                <button key={mode} onClick={() => insertCaption(mode)}>{mode}</button>)}</div>
+            </details>
+          </>}
+          {selected && (tool !== 'text' || selected.type === 'text') ? <Properties key={selected.id} n={selected} {...{ doc, fillSlot, editText, activate, setTab, applyCurve }}/>
+            : tool !== 'text' && <CanvasPanel {...{ doc, view, setView, fillSlot }}/>}
         </>}
-        {selected && (tool !== 'text' || selected.type === 'text') ? <Properties key={selected.id} n={selected} {...{ doc, fillSlot, editText, activate, setTab, applyCurve }}/>
-          : tool !== 'text' && <CanvasPanel {...{ doc, view, setView, fillSlot }}/>}
-      </>}
-    </fieldset>
-  </aside>
+      </fieldset>
+    </aside>
+  )
 }

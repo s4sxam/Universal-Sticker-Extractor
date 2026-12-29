@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   ArrowDownToLine, Brush, ChevronDown, Download, FilePlus2, FolderOpen, Globe, ImagePlus,
-  Layers, Maximize, Minus, MousePointer2, Pause, Play, Plus, Redo2, Scissors, Shapes, Sticker, Type, Undo2, X,
+  Layers, Maximize, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Pause, Play, Plus,
+  Redo2, Scissors, Shapes, Sticker, Type, Undo2, X,
 } from 'lucide-react'
 import Board from './Board'
 import Inspector from './Inspector'
+import QuickActionBar from './QuickActionBar'
 import StudioDialogs from './StudioDialogs'
 import StudioExport from './StudioExport'
+import BrandLoader from '../components/community/BrandLoader'
 import ShareCloudDialog from '../components/dialogs/ShareCloudDialog'
 import MemeUrlFetcher from '../components/memes/MemeUrlFetcher'
 import { blank, clamp, nodeFor, uid } from './model'
@@ -35,10 +38,31 @@ const defaults = {
   smooth: 2, feather: 0, inside: false, showMask: false, fill: '#ffcf48',
 }
 
+function readInspectorPref() {
+  try {
+    return localStorage.getItem('sticker-studio-inspector-collapsed') === '1'
+  } catch {
+    return false
+  }
+}
+
 export default function Studio({ mode, tool }) {
   const location = useLocation()
-  const { history, selection, select, tool: active, switchTool, commit, patch, add, step, reset, saveState, message } = useStudio()
-  const doc = history.present
+  const doc = useStudio(s => s.history.present)
+  const canUndo = useStudio(s => s.history.past.length > 0)
+  const canRedo = useStudio(s => s.history.future.length > 0)
+  const selection = useStudio(s => s.selection)
+  const active = useStudio(s => s.tool)
+  const saveState = useStudio(s => s.saveState)
+  const message = useStudio(s => s.message)
+  const select = useStudio(s => s.select)
+  const switchTool = useStudio(s => s.switchTool)
+  const commit = useStudio(s => s.commit)
+  const patch = useStudio(s => s.patch)
+  const add = useStudio(s => s.add)
+  const step = useStudio(s => s.step)
+  const reset = useStudio(s => s.reset)
+
   const [settings, setSettings] = useState(defaults)
   const [view, setView] = useState({ ...initial, safe: mode === 'story' })
   const [playing, play] = useState(false)
@@ -47,6 +71,9 @@ export default function Studio({ mode, tool }) {
   const [busy, setBusy] = useState('')
   const [progress, report] = useState(0)
   const [pan, setPan] = useState(false)
+  const [collapsed, setCollapsed] = useState(readInspectorPref)
+  const [selectionRect, setSelectionRect] = useState(null)
+  const [gestureActive, setGestureActive] = useState(false)
   const [hint, setHint] = useState(() => {
     try {
       return localStorage.getItem('sticker-studio-hint-dismissed') === '1' ? 3 : 0
@@ -85,6 +112,14 @@ export default function Studio({ mode, tool }) {
     }
   }, [Boolean(doc)])
 
+  const toggleInspector = useCallback(() => {
+    setCollapsed(prev => {
+      const next = !prev
+      try { localStorage.setItem('sticker-studio-inspector-collapsed', next ? '1' : '0') } catch {}
+      return next
+    })
+  }, [])
+
   function announce(msg) { useStudio.setState({ message: msg }) }
   function option(values) { setSettings(previous => ({ ...previous, ...values })) }
   function show(name) { play(false); setPan(false); setPanel(name) }
@@ -99,6 +134,7 @@ export default function Studio({ mode, tool }) {
   function editText(node) {
     if (!node) return
     select([node.id])
+    setCollapsed(false)
     setTab('design')
     switchTool('text')
     focusText()
@@ -108,6 +144,9 @@ export default function Studio({ mode, tool }) {
     play(false)
     if (name === 'photo') { setSlot(null); show('photo'); return }
     if (name === 'templates') { show('templates'); return }
+    if (name === 'layers' || name === 'text' || name === 'cutout' || name === 'shape' || name === 'draw') {
+      setCollapsed(false)
+    }
     setTab(name === 'layers' ? 'layers' : 'design')
     switchTool(name === 'layers' ? 'move' : name)
     if (name === 'text' && selected?.type === 'text') focusText()
@@ -220,7 +259,6 @@ export default function Studio({ mode, tool }) {
 
   async function makeSticker() {
     await run('Turning the meme into a sticker…', async signal => {
-      // Work on an export copy so all caption boxes and original photos remain editable.
       const copy = { ...doc, stage: { ...doc.stage, background: 'transparent' }, nodes: [], assets: { ...doc.assets } }
       for (const n of doc.nodes) {
         if (!n.visible || (n.slot && n.type === 'shape')) continue
@@ -268,6 +306,7 @@ export default function Studio({ mode, tool }) {
   function addText(point) {
     const node = textNode(doc, 'Your text', point ? { x: point[0], y: point[1] } : {})
     add([node], {}, 'Add text')
+    setCollapsed(false)
     setTab('design')
     switchTool('text')
     focusText()
@@ -276,6 +315,7 @@ export default function Studio({ mode, tool }) {
     const result = addCaption(doc, captionMode)
     if (commit('Add caption', () => result)) {
       select([result.nodes.at(-1).id])
+      setCollapsed(false)
       switchTool('text')
       setTab('design')
       focusText()
@@ -318,6 +358,10 @@ export default function Studio({ mode, tool }) {
     })
   }
 
+  function adjustZoom(delta) {
+    setView(v => delta ? { ...v, zoom: clamp(v.zoom + delta, .25, 4) } : { ...v, x: 0, y: 0, zoom: 1 })
+  }
+
   useEffect(() => {
     if (!doc || panel || cloudItem || busy) return
     function keydown(event) {
@@ -329,9 +373,13 @@ export default function Studio({ mode, tool }) {
       const store = useStudio.getState()
       const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key]
       if (mod && key === 'z') step(event.shiftKey ? 'redo' : 'undo')
+      else if (mod && key === 'y') step('redo')
       else if (mod && key === 'd') store.duplicate()
+      else if (mod && ['+', '=', '-', '0'].includes(key)) adjustZoom(key === '0' ? 0 : key === '-' ? -.2 : .2)
       else if (mod) return
-      else if (key === ' ' && !event.target.closest('button')) setPan(true)
+      else if ((event.code === 'Space' || key === ' ') && !event.target.closest('button')) {
+        if (!event.repeat) setPan(true)
+      }
       else if (key === 'delete' || key === 'backspace') store.remove()
       else if (key === 'escape') { activate('move'); select([]) }
       else if (key === '?') show('help')
@@ -360,7 +408,11 @@ export default function Studio({ mode, tool }) {
       }
       event.preventDefault()
     }
-    function release() { setPan(false) }
+    function release(event) {
+      if (!event || event.type === 'blur' || event.code === 'Space' || event.key === ' ') {
+        setPan(false)
+      }
+    }
     function paste(event) {
       if (event.target.closest?.('textarea,input') || document.querySelector('dialog[open]')) return
       const files = Array.from(event.clipboardData.files).filter(f => f.type.startsWith('image/'))
@@ -377,102 +429,198 @@ export default function Studio({ mode, tool }) {
       window.removeEventListener('paste', paste)
     }
   })
-  function adjustZoom(delta) {
-    setView(v => delta ? { ...v, zoom: clamp(v.zoom + delta, .25, 4) } : { ...v, x: 0, y: 0, zoom: 1 })
+
+  if (!doc) {
+    return (
+      <div className="st-splash">
+        <BrandLoader label="Opening Studio…" />
+      </div>
+    )
   }
-  if (!doc) return <p role="status">Opening Studio…</p>
-  const hints = ['Click any meme panel or text to edit it, or drop photos right onto the canvas.', 'Select a layer to customize fonts, colors and cutouts.', 'Choose Share or Export when your meme or sticker is ready.']
+
+  const hints = [
+    'Click any meme panel or text to edit it, or drop photos right onto the canvas.',
+    'Select a layer for quick actions or open the inspector for fonts, colors, and cutouts.',
+    'Hold Space or middle-drag to pan, Ctrl/⌘ + scroll to zoom.',
+  ]
   const load = event => {
     const files = Array.from(event.target.files || [])
     event.target.value = ''
     if (files.length) addPhotos(files, slot)
   }
-  return <section ref={workRef} className="studio-work" aria-label="Sticker Studio">
-    <h1 className="sr-only">Sticker Studio</h1>
-    <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml" multiple={!slot} aria-label="Upload meme or sticker" hidden ref={picker} onChange={load} />
-    <input type="file" capture="environment" accept="image/*" aria-label="Take photo" hidden ref={camera} onChange={load} />
-    <header className="st-bar">
-      <button className="st-file" disabled={!!busy} onClick={() => show('file')}><FilePlus2 size={19}/>File<ChevronDown size={15}/></button>
-      <input className="st-name" aria-label="Project name" maxLength={100} dir="auto" value={doc.name}
-        onChange={e => commit('Rename project', d => ({ ...d, name: e.target.value }), 'name')} />
-      <span className="st-status" role="status">{!persistent ? 'Session only' : { pending: 'Unsaved', saving: 'Saving…', saved: 'Saved ✓', error: 'Save failed', idle: 'New project' }[saveState]}</span>
-      <button disabled={!!busy || !history.past.length} title="Undo" aria-label="Undo" onClick={() => step('undo')}><Undo2 size={19}/></button>
-      <button disabled={!!busy || !history.future.length} title="Redo" aria-label="Redo" onClick={() => step('redo')}><Redo2 size={19}/></button>
-      <button disabled={!!busy} title="My stickers" aria-label="My stickers" onClick={() => show('library')}><FolderOpen size={19}/></button>
-      <button aria-label={playing ? 'Pause preview' : 'Play preview'} title="Preview motion" onClick={() => play(!playing)}>{playing ? <Pause size={18}/> : <Play size={18}/>}</button>
-      <button className="st-share-btn" disabled={!!busy || !doc.nodes.length} title="Upload & share meme or sticker" onClick={shareOnline}><Globe size={17}/><span>Share</span></button>
-      <button className="primary" disabled={!!busy} onClick={() => show('export')}><Download size={17}/>Export</button>
-    </header>
-    <div className="st-grid">
-      <nav className="st-rail" aria-label="Studio tools">{tools.map(([name, Icon, label]) =>
-        <button key={name} disabled={!!busy} aria-pressed={tab === 'layers' ? name === 'layers' : active === name}
-          onClick={() => activate(name)}><Icon size={21}/>{label}</button>)}</nav>
-      <div className="st-workspace" onDragOver={e => e.preventDefault()} onDrop={e => {
-        e.preventDefault()
-        if (busy) return
-        const dropped = Array.from(e.dataTransfer.files || [])
-        const zip = dropped.find(f => /\.zip$/i.test(f.name) || f.type === 'application/zip')
-        if (zip) {
-          tool.openZip(zip, true).then(() => show('photo')).catch(() => {})
-          return
-        }
-        const images = dropped.filter(f => f.type.startsWith('image/'))
-        if (images.length) addPhotos(images)
-      }}>
-        <Board {...{ doc, settings, applyMask, addText, addShape, addPhoto, fillSlot, editText, playing, view, setView, pan, busy }} />
-        {!doc.nodes.length && active === 'move' && !playing && <div className="st-empty">
-          <span className="st-launch-icon"><ImagePlus size={28}/></span>
-          <h2>Start a meme or sticker</h2>
-          <p>Upload your meme or sticker images, import a ZIP pack, or pick a template.</p>
-          <button className="primary" onClick={() => activate('photo')}>Upload meme / sticker</button>
-          <button className="st-link" onClick={() => show('templates')}>Browse meme templates</button>
-          <button className="st-link" onClick={() => show('library')}>My stickers &amp; ZIP</button>
-        </div>}
-        {hint < hints.length && !playing && <div className="st-hint">
-          <span>{hints[hint]}</span>
-          <button onClick={() => {
-            const next = hint + 1
-            setHint(next)
-            if (next >= hints.length) {
-              try { localStorage.setItem('sticker-studio-hint-dismissed', '1') } catch {}
-            }
-          }}>{hint === 2 ? 'Done' : 'Next'}</button>
-          <button aria-label="Dismiss tips" onClick={() => {
-            setHint(3)
-            try { localStorage.setItem('sticker-studio-hint-dismissed', '1') } catch {}
-          }}><X size={16}/></button>
-        </div>}
-        <div className="st-view">
-          <button aria-label="Zoom out" onClick={() => adjustZoom(-.2)}><Minus size={16}/></button>
-          <button onClick={() => adjustZoom(0)} title="Fit canvas">{Math.round(view.zoom * 100)}%</button>
-          <button aria-label="Zoom in" onClick={() => adjustZoom(.2)}><Plus size={16}/></button>
-          <button aria-label="Fit canvas" onClick={() => adjustZoom(0)}><Maximize size={16}/></button>
-          <span>{doc.stage.width} × {doc.stage.height}</span>
-          <button onClick={() => show('help')} aria-label="Studio shortcuts">?</button>
+  const statusText = !persistent
+    ? 'Session only'
+    : { pending: 'Unsaved', saving: 'Saving…', saved: 'Saved', error: 'Save failed', idle: 'Ready' }[saveState]
+  const zoomPct = Math.round(view.zoom * 100)
+
+  return (
+    <section
+      ref={workRef}
+      className="studio-work"
+      data-inspector={collapsed ? 'collapsed' : 'open'}
+      aria-label="Sticker Studio"
+    >
+      <h1 className="sr-only">Sticker Studio</h1>
+      <input type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/svg+xml" multiple={!slot} aria-label="Upload meme or sticker" hidden ref={picker} onChange={load} />
+      <input type="file" capture="environment" accept="image/*" aria-label="Take photo" hidden ref={camera} onChange={load} />
+      <header className="st-bar">
+        <button className="st-file" disabled={!!busy} onClick={() => show('file')}>
+          <FilePlus2 size={18}/><span>File</span><ChevronDown size={14}/>
+        </button>
+        <input
+          className="st-name"
+          aria-label="Project name"
+          maxLength={100}
+          dir="auto"
+          value={doc.name}
+          onChange={e => commit('Rename project', d => ({ ...d, name: e.target.value }), 'name')}
+        />
+        <span className="st-status" data-state={persistent ? saveState : 'session'} role="status" title={statusText}>
+          <span className="st-save-dot" aria-hidden="true" />
+          <span className="st-save-text">{statusText}</span>
+        </span>
+        <div className="st-bar-group" role="group" aria-label="History">
+          <button disabled={!!busy || !canUndo} title="Undo (Ctrl/⌘+Z)" aria-label="Undo" onClick={() => step('undo')}><Undo2 size={18}/></button>
+          <button disabled={!!busy || !canRedo} title="Redo (Ctrl/⌘+Shift+Z or Ctrl/⌘+Y)" aria-label="Redo" onClick={() => step('redo')}><Redo2 size={18}/></button>
         </div>
+        <div className="st-bar-zoom" role="group" aria-label="Canvas zoom">
+          <button aria-label="Zoom out" title="Zoom out (-)" onClick={() => adjustZoom(-.2)}><Minus size={15}/></button>
+          <button className="st-zoom-pct" onClick={() => adjustZoom(0)} title="Fit canvas (0)">{zoomPct}%</button>
+          <button aria-label="Zoom in" title="Zoom in (+)" onClick={() => adjustZoom(.2)}><Plus size={15}/></button>
+          <button aria-label="Fit canvas" title="Fit canvas (Ctrl/⌘+0)" onClick={() => adjustZoom(0)}><Maximize size={15}/></button>
+        </div>
+        <button disabled={!!busy} title="My stickers" aria-label="My stickers" onClick={() => show('library')}><FolderOpen size={18}/></button>
+        <button aria-label={playing ? 'Pause preview' : 'Play preview'} aria-pressed={playing} title="Preview motion" onClick={() => play(!playing)}>
+          {playing ? <Pause size={17}/> : <Play size={17}/>}
+        </button>
+        <button
+          className="st-inspector-toggle"
+          aria-label={collapsed ? 'Show inspector panel' : 'Hide inspector panel'}
+          aria-pressed={!collapsed}
+          title={collapsed ? 'Show inspector' : 'Hide inspector'}
+          onClick={toggleInspector}
+        >
+          {collapsed ? <PanelRightOpen size={18}/> : <PanelRightClose size={18}/>}
+        </button>
+        <button className="st-share-btn" disabled={!!busy || !doc.nodes.length} title="Upload & share meme or sticker" onClick={shareOnline}>
+          <Globe size={16}/><span>Share</span>
+        </button>
+        <button className="primary st-export-btn" disabled={!!busy} onClick={() => show('export')}>
+          <Download size={16}/><span>Export</span>
+        </button>
+      </header>
+      <div className="st-grid">
+        <nav className="st-rail" aria-label="Studio tools">
+          {tools.map(([name, Icon, label]) => (
+            <button
+              key={name}
+              disabled={!!busy}
+              aria-pressed={tab === 'layers' ? name === 'layers' : active === name}
+              onClick={() => activate(name)}
+              title={label}
+            >
+              <Icon size={20}/><span>{label}</span>
+            </button>
+          ))}
+        </nav>
+        <div
+          className="st-workspace"
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => {
+            e.preventDefault()
+            if (busy) return
+            const dropped = Array.from(e.dataTransfer.files || [])
+            const zip = dropped.find(f => /\.zip$/i.test(f.name) || f.type === 'application/zip')
+            if (zip) {
+              tool.openZip(zip, true).then(() => show('photo')).catch(() => {})
+              return
+            }
+            const images = dropped.filter(f => f.type.startsWith('image/'))
+            if (images.length) addPhotos(images)
+          }}
+        >
+          <Board
+            {...{ doc, settings, applyMask, addText, addShape, addPhoto, fillSlot, editText, playing, view, setView, pan, busy }}
+            onSelectionRectChange={setSelectionRect}
+            onGestureChange={setGestureActive}
+          />
+          <QuickActionBar
+            rect={selectionRect}
+            node={selection.length === 1 ? selected : null}
+            doc={doc}
+            editText={editText}
+            activate={activate}
+            hidden={gestureActive || playing || !!busy || active !== 'move' || !!panel || !!cloudItem}
+          />
+          {!doc.nodes.length && active === 'move' && !playing && (
+            <div className="st-empty">
+              <span className="st-launch-icon"><ImagePlus size={26}/></span>
+              <h2>Start a meme or sticker</h2>
+              <p>Upload your meme or sticker images, import a ZIP pack, or pick a template.</p>
+              <button className="primary" onClick={() => activate('photo')}>Upload meme / sticker</button>
+              <button className="st-link" onClick={() => show('templates')}>Browse meme templates</button>
+              <button className="st-link" onClick={() => show('library')}>My stickers &amp; ZIP</button>
+            </div>
+          )}
+          {hint < hints.length && !playing && doc.nodes.length > 0 && (
+            <div className="st-hint">
+              <span>{hints[hint]}</span>
+              <button onClick={() => {
+                const next = hint + 1
+                setHint(next)
+                if (next >= hints.length) {
+                  try { localStorage.setItem('sticker-studio-hint-dismissed', '1') } catch {}
+                }
+              }}>{hint === 2 ? 'Done' : 'Next'}</button>
+              <button aria-label="Dismiss tips" onClick={() => {
+                setHint(3)
+                try { localStorage.setItem('sticker-studio-hint-dismissed', '1') } catch {}
+              }}><X size={15}/></button>
+            </div>
+          )}
+          <div className="st-view">
+            <button aria-label="Zoom out" onClick={() => adjustZoom(-.2)}><Minus size={15}/></button>
+            <button className="st-zoom-pct" onClick={() => adjustZoom(0)} title="Fit canvas">{zoomPct}%</button>
+            <button aria-label="Zoom in" onClick={() => adjustZoom(.2)}><Plus size={15}/></button>
+            <button aria-label="Fit canvas" onClick={() => adjustZoom(0)}><Maximize size={15}/></button>
+            <span className="st-dims">{doc.stage.width} × {doc.stage.height}</span>
+            <button onClick={() => show('help')} aria-label="Studio shortcuts" title="Shortcuts (?)">?</button>
+          </div>
+        </div>
+        <Inspector
+          {...{ doc, tab, setTab, activate, settings, option, view, setView, addText, addShape,
+            insertCaption, fillSlot, editText, applyMask, applyCurve, makeSticker, busy, show, collapsed }}
+          onToggleCollapse={toggleInspector}
+        />
       </div>
-      <Inspector {...{ doc, tab, setTab, activate, settings, option, view, setView, addText, addShape,
-        insertCaption, fillSlot, editText, applyMask, applyCurve, makeSticker, busy, show }} />
-    </div>
-    <div className="st-message" role="status">{busy || message || (persistent ? 'Stored on this device only' : 'Download a backup before closing this tab.')}
-      {busy && <><progress max={1} value={progress || undefined}/><button onClick={() => controller.current?.abort()}>Cancel</button></>}
-      {saveState === 'error' && <button onClick={() => saveBackup()}><ArrowDownToLine size={16}/>Download backup</button>}
-    </div>
-    {cloudItem && (
-      <ShareCloudDialog
-        item={cloudItem}
-        onClose={() => setCloudItem(null)}
-        notify={msg => announce(msg)}
-      />
-    )}
-    {panel === 'export' ? <StudioExport feedSource={location.state?.sharedSticker?.feedSource} doc={sticker || doc} initialFormat={sticker ? 'instagram' : 'png'}
-      onClose={() => { setSticker(null); show(null) }} /> : panel === 'url' ? (
-      <MemeUrlFetcher
-        onClose={() => show('photo')}
-        onStudioImport={(blob, name) => addPhoto({ blob, name }, slot)}
-        notify={tool.notify}
-      />
-    ) : panel &&
-      <StudioDialogs {...{ panel, show, openDoc, doc, addPhoto, addPhotos, fillSlot, slot, picker, camera, restore, saveBackup, tool }} />}
-  </section>
+      <div className="st-message" role="status">
+        <span>{busy || message || (persistent ? `${doc.stage.width} × ${doc.stage.height} px · Stored locally` : 'Download a backup before closing this tab.')}</span>
+        {busy && <><progress max={1} value={progress || undefined}/><button onClick={() => controller.current?.abort()}>Cancel</button></>}
+        {saveState === 'error' && <button onClick={() => saveBackup()}><ArrowDownToLine size={15}/>Download backup</button>}
+      </div>
+      {cloudItem && (
+        <ShareCloudDialog
+          item={cloudItem}
+          onClose={() => setCloudItem(null)}
+          notify={msg => announce(msg)}
+        />
+      )}
+      {panel === 'export' ? (
+        <StudioExport
+          feedSource={location.state?.sharedSticker?.feedSource}
+          doc={sticker || doc}
+          initialFormat={sticker ? 'instagram' : 'png'}
+          onClose={() => { setSticker(null); show(null) }}
+        />
+      ) : panel === 'url' ? (
+        <MemeUrlFetcher
+          onClose={() => show('photo')}
+          onStudioImport={(blob, name) => addPhoto({ blob, name }, slot)}
+          notify={tool.notify}
+        />
+      ) : panel && (
+        <StudioDialogs {...{ panel, show, openDoc, doc, addPhoto, addPhotos, fillSlot, slot, picker, camera, restore, saveBackup, tool }} />
+      )}
+    </section>
+  )
 }
