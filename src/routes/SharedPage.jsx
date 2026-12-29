@@ -23,6 +23,7 @@ import {
   UserCheck, UserPen, UserPlus, Users, X,
 } from 'lucide-react'
 import Avatar from '../components/community/Avatar'
+import BrandLoader from '../components/community/BrandLoader'
 import ProfileDialog from '../components/dialogs/ProfileDialog'
 import ShareCloudDialog from '../components/dialogs/ShareCloudDialog'
 import CollectionPicker from '../components/memes/CollectionPicker'
@@ -328,7 +329,7 @@ function SharedStickerDetail({ shareId, notify }) {
   if (loading) {
     return (
       <div className="shared-detail wide">
-        <p role="status"><LoaderCircle size={18} className="spin" /> Loading shared sticker…</p>
+        <BrandLoader compact label="Loading shared sticker…" />
       </div>
     )
   }
@@ -1287,7 +1288,11 @@ function Community({ tool, uiLang = 'en', onUiLangChange }) {
           </div>
           {feedOffline && <p className="feed-offline" role="status">Offline · Showing the last available results. <button onClick={refreshMemes} type="button">Retry</button></p>}
           {memesLoading ? (
-            clipsMode?<div className="clip-loading skel" role="status" aria-label="Loading clips" />:<MemeSkeletonGrid count={12} label="Loading personalized meme feed…" />
+            clipsMode ? (
+              <div className="clip-loading" role="status" aria-label="Loading clips">
+                <BrandLoader compact label="Loading clips…" />
+              </div>
+            ) : <MemeSkeletonGrid count={12} label="Loading personalized meme feed…" />
           ) : memesError ? (
             <div className="shared-empty">
               <h2>Could not load popular memes</h2>
@@ -1399,7 +1404,7 @@ function Community({ tool, uiLang = 'en', onUiLangChange }) {
       )}
       {tab === 'creators' && !communityError && (
         loading ? (
-          <p role="status"><LoaderCircle size={18} className="spin" /> Loading top creators…</p>
+          <BrandLoader compact label="Loading top creators…" />
         ) : filteredCreators.length === 0 ? (
           <div className="shared-empty">
             <h2>No creators found</h2>
@@ -1554,7 +1559,7 @@ function Community({ tool, uiLang = 'en', onUiLangChange }) {
               </button>
             </div>
           ) : loading ? (
-            <p role="status"><LoaderCircle size={18} className="spin" /> Loading stickers…</p>
+            <BrandLoader compact label="Loading stickers…" />
           ) : filteredCommunity.length === 0 ? (
             <div className="shared-empty">
               <h2>

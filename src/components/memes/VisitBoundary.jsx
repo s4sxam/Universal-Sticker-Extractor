@@ -3,6 +3,7 @@ import { useLocation, useNavigationType } from 'react-router-dom'
 import { useAuth } from '../../firebase/auth'
 import { beginVisit, linkEntry, scopeKey, visit, readSetting, writeSetting } from '../../services/feedVisit'
 import { clearFeedCache } from '../../services/feedLoader'
+import BrandLoader from '../community/BrandLoader'
 
 // Only ready identities may own a preload. React's mount/cleanup probe reuses the same entry.
 export default function VisitBoundary({children,notify}) {
@@ -41,6 +42,6 @@ export default function VisitBoundary({children,notify}) {
     }
   },[authReady,viewer])
   useLayoutEffect(()=>{ if(session)linkEntry(location.key) },[location.key,session])
-  if(!authReady || session?.viewer!==viewer)return <div className="route-loading" role="status">Loading community…</div>
+  if(!authReady || session?.viewer!==viewer)return <BrandLoader label="Loading community…" />
   return children(session)
 }

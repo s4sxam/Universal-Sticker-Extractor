@@ -22,6 +22,13 @@ import useBottomBarsOffset from './fx/useBottomBarsOffset'
 import { emit } from './fx/fxBus'
 import AmbientCursorGlow from './components/fx/AmbientCursorGlow'
 import PullCordTheme from './components/fx/PullCordTheme'
+import BrandLoader from './components/community/BrandLoader'
+
+function RouteFallback() {
+  const { pathname } = useLocation()
+  const isCommunity = pathname === '/shared' || pathname.startsWith('/share/') || pathname.startsWith('/creator/')
+  return isCommunity ? <BrandLoader label="Loading community…" /> : <p className="route-loading" role="status">Loading…</p>
+}
 
 const GuidePage = lazy(() => import('./routes/GuidePage'))
 const SharedPage = lazy(() => import('./routes/SharedPage'))
@@ -134,7 +141,7 @@ export default function App() {
           onOpenPalette={() => setCmdOpen(true)}
         />
         <main id="main" tabIndex={-1}>
-          <Suspense fallback={<p className="route-loading" role="status">Loading…</p>}>
+          <Suspense fallback={<RouteFallback />}>
             <Routes>
               <Route path="/" element={<HomePage tool={tool} />} />
               {Object.entries(creativeRoutes).map(([path, mode]) =>
