@@ -29,7 +29,6 @@ import ShareCloudDialog from '../components/dialogs/ShareCloudDialog'
 import CollectionPicker from '../components/memes/CollectionPicker'
 import DualSearchBar from '../components/memes/DualSearchBar'
 import MemeCard from '../components/memes/MemeCard'
-import MemeSkeletonGrid from '../components/memes/MemeSkeletonGrid'
 import MemeUrlFetcher from '../components/memes/MemeUrlFetcher'
 import RegionOnboarding from '../components/memes/RegionOnboarding'
 import SavedCollectionsTab from '../components/memes/SavedCollectionsTab'
@@ -1292,7 +1291,7 @@ function Community({ tool, uiLang = 'en', onUiLangChange }) {
               <div className="clip-loading" role="status" aria-label="Loading clips">
                 <BrandLoader compact label="Loading clips…" />
               </div>
-            ) : <MemeSkeletonGrid count={12} label="Loading personalized meme feed…" />
+            ) : <BrandLoader compact label="Loading memes…" />
           ) : memesError ? (
             <div className="shared-empty">
               <h2>Could not load popular memes</h2>

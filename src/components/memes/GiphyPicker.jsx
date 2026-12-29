@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Images, X } from 'lucide-react'
 import { giphySearch } from '../../services/giphy'
+import BrandLoader from '../community/BrandLoader'
 import './klipy.css'
 
 const giphyKey = import.meta.env.VITE_GIPHY_APP_KEY
@@ -97,7 +98,7 @@ export default function GiphyPicker() {
             />
             <button className="primary" disabled={busy}>{query.trim() ? 'Search' : 'Trending'}</button>
           </form>
-          <div role="status">{busy ? 'Loading…' : notice}</div>
+          {busy ? <BrandLoader compact label="Loading GIPHY…" /> : <div role="status">{notice}</div>}
           {page && (
             <>
               <div className="klipy-results">

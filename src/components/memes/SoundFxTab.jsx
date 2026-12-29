@@ -20,6 +20,7 @@ import { LANGUAGES, moodName } from '../../data/library'
 import LibraryFilters from './LibraryFilters'
 import FreesoundPicker from './FreesoundPicker'
 import WikimediaPicker from './WikimediaPicker'
+import BrandLoader from '../community/BrandLoader'
 
 const topics = [
   ['reaction', 'Reactions'],
@@ -239,7 +240,7 @@ export default function SoundFxTab({
           <span>Refresh</span>
         </button>
       </div>
-      <div className="discover-tools" style={{ marginBottom: 12 }}>
+      <div className="discover-tools">
         <FreesoundPicker />
         <WikimediaPicker defaultType="audio" />
       </div>
@@ -262,11 +263,7 @@ export default function SoundFxTab({
         </p>
       )}
       {status === 'loading' ? (
-        <div className="sfx-grid" aria-busy="true" aria-label="Loading sound effects">
-          {Array.from({ length: 8 }, (_, i) => (
-            <div key={i} className="sfx-card skel" style={{ minHeight: 100 }} />
-          ))}
-        </div>
+        <BrandLoader compact label="Loading sound effects…" />
       ) : error ? (
         <div className="shared-empty" role="alert">
           <h2>Could not load sound FX</h2>
@@ -326,30 +323,32 @@ export default function SoundFxTab({
                       <span key={active ? 'on' : 'off'} ref={active ? progress : null} style={{ width: 0 }} />
                     </div>
                   </div>
-                  <WhyCard item={item}/>
-                  {item.sourceOnly ? (
-                    <a
-                      className="sfx-dl-btn"
-                      href={item.postUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="Download at source"
-                      aria-label={'Open source for ' + item.title}
-                    >
-                      <ExternalLink size={16} />
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      className="sfx-dl-btn"
-                      disabled={Boolean(busyId)}
-                      onClick={() => download(item)}
-                      aria-label={'Download ' + item.title}
-                      title="Download sound"
-                    >
-                      {busyId === item.id ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />}
-                    </button>
-                  )}
+                  <div className="sfx-actions">
+                    <WhyCard item={item}/>
+                    {item.sourceOnly ? (
+                      <a
+                        className="sfx-dl-btn"
+                        href={item.postUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Download at source"
+                        aria-label={'Open source for ' + item.title}
+                      >
+                        <ExternalLink size={16} />
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="sfx-dl-btn"
+                        disabled={Boolean(busyId)}
+                        onClick={() => download(item)}
+                        aria-label={'Download ' + item.title}
+                        title="Download sound"
+                      >
+                        {busyId === item.id ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />}
+                      </button>
+                    )}
+                  </div>
                 </li>
               )
             })}

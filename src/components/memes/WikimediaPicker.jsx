@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Globe, Pause, Play, X } from 'lucide-react'
+import BrandLoader from '../community/BrandLoader'
 import './klipy.css'
 
 export default function WikimediaPicker({ defaultType = 'image' }) {
@@ -124,7 +125,7 @@ export default function WikimediaPicker({ defaultType = 'image' }) {
             />
             <button className="primary" disabled={busy}>Search</button>
           </form>
-          <div role="status">{busy ? 'Searching…' : notice}</div>
+          {busy && !items.length ? <BrandLoader compact label="Searching Wikimedia…" /> : <div role="status">{busy ? 'Searching…' : notice}</div>}
           {items.length > 0 && (
             <div className="klipy-results">
               {items.map((item) => (

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {Images,X} from 'lucide-react'
 import {uuid} from '../../services/feedVisit'
 import {klipyAction,klipySearch} from '../../services/klipy'
+import BrandLoader from '../community/BrandLoader'
 import './klipy.css'
 
 const key=import.meta.env.VITE_KLIPY_APP_KEY
@@ -66,7 +67,7 @@ export default function KlipyPicker(){
           <input aria-label="Search KLIPY" maxLength={100} value={query} placeholder="Search KLIPY" onChange={e=>{clear();setQuery(e.target.value)}}/>
           <button className="primary" disabled={busy}>{query.trim()?'Search':'Trending'}</button>
         </form>
-        <div role="status">{busy?'Loading…':notice}</div>
+        {busy ? <BrandLoader compact label="Loading KLIPY…" /> : <div role="status">{notice}</div>}
         {page&&<><div className="klipy-results">
           {page.rows.map((row,i)=><article key={i}>
             {row.video?<video playsInline controls controlsList="nodownload" preload="none" src={row.url} aria-label={row.title}

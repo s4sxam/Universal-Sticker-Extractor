@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Pause, Play, Volume2, X } from 'lucide-react'
+import BrandLoader from '../community/BrandLoader'
 import './klipy.css'
 
 export default function FreesoundPicker() {
@@ -114,7 +115,7 @@ export default function FreesoundPicker() {
             />
             <button className="primary" disabled={busy}>Search</button>
           </form>
-          <div role="status">{busy ? 'Searching…' : notice}</div>
+          {busy && !items.length ? <BrandLoader compact label="Searching Freesound…" /> : <div role="status">{busy ? 'Searching…' : notice}</div>}
           {items.length > 0 && (
             <div className="klipy-results">
               {items.map((item) => (

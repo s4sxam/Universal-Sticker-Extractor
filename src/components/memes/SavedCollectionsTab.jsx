@@ -18,6 +18,7 @@ import { saveFile } from '../../services/sheetOps'
 import { celebrateStickers } from '../../utils/celebrate'
 import MemeViewer from './MemeViewer'
 import FridgeWall from './FridgeWall'
+import BrandLoader from '../community/BrandLoader'
 
 function SavedItemCard({ item, onRemove, onOpenStudio, busy }) {
   const [viewing, setViewing] = useState(false)
@@ -279,7 +280,7 @@ export default function SavedCollectionsTab({ notify }) {
   }, [items, query])
 
   if (loading && !collections.length) {
-    return <p role="status"><LoaderCircle size={18} className="spin" /> Loading saved collections…</p>
+    return <BrandLoader compact label="Loading saved collections…" />
   }
 
   return (

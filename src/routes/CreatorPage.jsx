@@ -4,6 +4,7 @@ import {
   ArrowLeft, Check, Copy, Download, Heart, LoaderCircle, Share2, Sparkles, Upload, UserCheck, UserPen, UserPlus,
 } from 'lucide-react'
 import Avatar from '../components/community/Avatar'
+import BrandLoader from '../components/community/BrandLoader'
 import ProfileDialog from '../components/dialogs/ProfileDialog'
 import ShareCloudDialog from '../components/dialogs/ShareCloudDialog'
 import { siteName } from '../data/pages'
@@ -233,7 +234,7 @@ export default function CreatorPage({ tool }) {
   if (loading) {
     return (
       <div className="shared-detail wide">
-        <p role="status"><LoaderCircle size={18} className="spin" /> Loading creator profile…</p>
+        <BrandLoader label="Loading creator profile…" />
       </div>
     )
   }
