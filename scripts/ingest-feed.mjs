@@ -2,7 +2,7 @@ import {readFile,mkdir,open,rename,unlink} from 'node:fs/promises'
 import {ingest} from '../server/feed/jobs.js'
 
 const sources=process.argv.slice(2)
-if(!sources.length||sources.some(x=>!['freesound','imgflip','memegen'].includes(x)))throw Error('Select freesound, imgflip or memegen.')
+if(!sources.length||sources.some(x=>!['freesound','imgflip','memegen','wikimedia'].includes(x)))throw Error('Select freesound, imgflip, memegen or wikimedia.')
 const folder=new URL('../.feed-review/',import.meta.url)
 await mkdir(folder,{recursive:true})
 for(const name of new Set(sources)){

@@ -1,8 +1,8 @@
 import { allowLegacyFile } from './library/policy.js'
-import { libraryHandler } from './library/feed.js'
+import { createLiveLibraryHandler } from './providers/live-catalog.js'
 import { parseByteRange } from './library/range.js'
 
-export const listSoundFx = libraryHandler('audio')
+export const listSoundFx = createLiveLibraryHandler('audio')
 
 import { isIP } from 'node:net'
 const MAX_AUDIO_BYTES = (process.env.VERCEL === '1' ? 4 : 6) * 1024 * 1024

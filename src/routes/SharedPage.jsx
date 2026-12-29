@@ -5,6 +5,9 @@ import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { listSavedMemeIds } from '../db/collections'
 import VisitBoundary from '../components/memes/VisitBoundary'
 import KlipyPicker from '../components/memes/KlipyPicker'
+import GiphyPicker from '../components/memes/GiphyPicker'
+import WikimediaPicker from '../components/memes/WikimediaPicker'
+import FreesoundPicker from '../components/memes/FreesoundPicker'
 import { serverMode, galleryPage } from '../services/feedV3'
 import { FeedEnd } from '../components/memes/FeedControls'
 import { changeControl, canonical, scopeKey } from '../services/feedVisit'
@@ -1225,6 +1228,9 @@ function Community({ tool, uiLang = 'en', onUiLangChange }) {
           {showTools && (
             <div className="discover-tools">
               {import.meta.env.VITE_KLIPY_APP_KEY&&<KlipyPicker/>}
+              <GiphyPicker/>
+              <WikimediaPicker defaultType={clipsMode ? 'video' : 'image'}/>
+              <FreesoundPicker/>
               <button type="button" aria-pressed={memeViewMode === 'deck'}
                 onClick={() => setMemeViewMode(m => m === 'grid' ? 'deck' : 'grid')}>
                 <Grid2x2 size={16} /> {memeViewMode === 'deck' ? (clipsMode?'Clips view':'Grid view') : 'Deck mode'}

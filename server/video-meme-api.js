@@ -1,8 +1,8 @@
 import { allowLegacyFile } from './library/policy.js'
-import { libraryHandler } from './library/feed.js'
+import { createLiveLibraryHandler } from './providers/live-catalog.js'
 import { parseByteRange, sanitizeRangeHeader } from './library/range.js'
 
-export const listVideoMemes = libraryHandler('video')
+export const listVideoMemes = createLiveLibraryHandler('video')
 
 import { isIP } from 'node:net'
 const MAX_VIDEO_BYTES = (process.env.VERCEL === '1' ? 12 : 24) * 1024 * 1024

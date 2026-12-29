@@ -18,6 +18,8 @@ import { recordEvent, exposureTracker } from '../../services/feedEvents'
 import { FeedEnd, WhyCard } from './FeedControls'
 import { LANGUAGES, moodName } from '../../data/library'
 import LibraryFilters from './LibraryFilters'
+import FreesoundPicker from './FreesoundPicker'
+import WikimediaPicker from './WikimediaPicker'
 
 const topics = [
   ['reaction', 'Reactions'],
@@ -236,6 +238,10 @@ export default function SoundFxTab({
           <RefreshCw size={16} className={status === 'refresh' ? 'spin' : ''} />
           <span>Refresh</span>
         </button>
+      </div>
+      <div className="discover-tools" style={{ marginBottom: 12 }}>
+        <FreesoundPicker />
+        <WikimediaPicker defaultType="audio" />
       </div>
       <LibraryFilters
         language={language}

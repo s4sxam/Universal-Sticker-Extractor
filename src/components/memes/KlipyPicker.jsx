@@ -61,7 +61,7 @@ export default function KlipyPicker(){
         <p>Search sends your phrase and a temporary ID directly to KLIPY. Leave the field empty for trending results.</p>
         <form onSubmit={e=>{e.preventDefault();browse()}}>
           <select aria-label="Collection" value={kind} onChange={e=>{clear();setKind(e.target.value)}}>
-            <option value="static-memes">Memes</option><option value="clips">Clips</option>
+            <option value="static-memes">Memes</option><option value="clips">Clips</option><option value="gifs">GIFs</option><option value="stickers">Stickers</option>
           </select>
           <input aria-label="Search KLIPY" maxLength={100} value={query} placeholder="Search KLIPY" onChange={e=>{clear();setQuery(e.target.value)}}/>
           <button className="primary" disabled={busy}>{query.trim()?'Search':'Trending'}</button>

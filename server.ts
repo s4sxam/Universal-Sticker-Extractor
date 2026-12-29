@@ -10,6 +10,16 @@ import { listMemes, proxyMemeImage } from './server/meme-api.js'
 import { listVideoMemes, proxyMemeVideo } from './server/video-meme-api.js'
 import { listSoundFx, proxySoundFxAudio } from './server/sound-fx-api.js'
 import { handleFetchMeme } from './server/url-fetcher.js'
+import {
+  handleFreesoundApi,
+  handleImgflipApi,
+  handleMemeApiRoute,
+  handleMemegenApi,
+  handleProviderStatus,
+  handleStreamDirectUpload,
+  handleStreamWebhook,
+  handleWikimediaApi,
+} from './server/providers/routes.js'
 
 const PORT = Number(process.env.PORT) || 3000
 const IS_PROD = process.env.NODE_ENV === 'production'
@@ -35,6 +45,8 @@ async function startServer() {
   app.use('/api/memes', express.json({ limit: '128kb' }))
   app.use('/api/video-memes', express.json({ limit: '128kb' }))
   app.use('/api/sound-fx', express.json({ limit: '128kb' }))
+  app.use('/api/stream/direct-upload', express.json({ limit: '8kb' }))
+  app.use('/api/stream/webhook', express.raw({ type: '*/*', limit: '64kb' }))
 
   for(const name of ['feed','feed-controls','feed-events','feed-reports']){
     app.post('/api/'+name, express.json({ limit:name==='feed-events'?'32kb':'64kb' }), endpoint(name))
@@ -42,6 +54,14 @@ async function startServer() {
   app.get('/api/feed-providers', providerFlags)
   app.get('/api/feed-jobs', maintenance)
   app.get('/api/feed-asset', asset)
+  app.get('/api/providers/status', handleProviderStatus)
+  app.get('/api/providers/imgflip', handleImgflipApi)
+  app.get('/api/providers/memegen', handleMemegenApi)
+  app.get('/api/providers/meme-api', handleMemeApiRoute)
+  app.get('/api/providers/wikimedia', handleWikimediaApi)
+  app.get('/api/providers/freesound', handleFreesoundApi)
+  app.post('/api/stream/direct-upload', handleStreamDirectUpload)
+  app.post('/api/stream/webhook', handleStreamWebhook)
   app.get('/api/memes', listMemes)
   app.post('/api/memes', listMemes)
   app.get('/api/meme-image', proxyMemeImage)

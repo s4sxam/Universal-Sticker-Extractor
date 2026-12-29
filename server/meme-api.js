@@ -1,7 +1,7 @@
 import { allowLegacyFile } from './library/policy.js'
-import { libraryHandler } from './library/feed.js'
+import { createLiveLibraryHandler } from './providers/live-catalog.js'
 
-export const listMemes = libraryHandler('mixed')
+export const listMemes = createLiveLibraryHandler('mixed')
 
 import { isIP } from 'node:net'
 const MAX_IMAGE_BYTES = (process.env.VERCEL === '1' ? 4 : 8) * 1024 * 1024

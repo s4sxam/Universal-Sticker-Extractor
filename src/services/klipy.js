@@ -1,5 +1,5 @@
 const allowedHosts=new Set(['static.klipy.com','static1.klipy.com','static2.klipy.com'])
-const categories=new Set(['static-memes','clips'])
+const categories=new Set(['static-memes','clips','gifs','stickers'])
 
 function source(key,kind){
   if(!categories.has(kind)||!key||!/^[a-zA-Z0-9_-]+$/.test(key))throw Error('Unavailable collection')
@@ -10,7 +10,7 @@ function preview(item,kind){
   if(!item||!item.file||!item.slug||item.ad||!/^[-a-zA-Z0-9_]+$/.test(item.slug))throw Error('Unsupported page')
   const versions=[item.file.md,item.file.hd,item.file.sm,item.file.xs,item.file]
   for(const files of versions){
-    const value=video?files?.mp4?.url:(files?.webp?.url||files?.png?.url||files?.jpg?.url)
+    const value=video?files?.mp4?.url:(files?.gif?.url||files?.webp?.url||files?.png?.url||files?.jpg?.url)
     if(!value)continue
     const parsed=new URL(value)
     if(parsed.protocol!=='https:'||!allowedHosts.has(parsed.host)||parsed.username||parsed.password)throw Error('Invalid media host')

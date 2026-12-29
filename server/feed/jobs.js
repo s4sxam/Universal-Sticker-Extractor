@@ -1,9 +1,11 @@
 import {safeUrl} from '../library/catalog.js'
+import {searchWikimediaCommons} from '../providers/wikimedia.js'
 
 const resources={
   imgflip:'https://api.imgflip.com/get_memes',
   memegen:'https://api.memegen.link/templates/',
-  freesound:'https://freesound.org/apiv2/search/'
+  freesound:'https://freesound.org/apiv2/search/',
+  wikimedia:'https://commons.wikimedia.org/w/api.php'
 }
 const list=(env,key)=>(env[key]||'').split(',').map(x=>x.trim())
 function normalize(provider,row){
@@ -17,7 +19,7 @@ function normalize(provider,row){
     return {...entry,author:row.username,license:row.license,duration:row.duration,sourceUrl:row.url,preview,tags:row.tags}
   }
   if(provider==='memegen'&&safeUrl(row.blank,'api.memegen.link'))return {...entry,preview:row.blank,sourceUrl:resources.memegen+row.id}
-  if(provider==='imgflip'&&safeUrl(row.url,'i.imgflip.com'))return {...entry,preview:row.url}
+  if(provider==='imgflip'&&safeUrl(row.url,'i.imgflip.com'))return {...entry,preview:row.url,sourceUrl:'https://imgflip.com/memetemplate/'+row.id}
 }
 async function json(response){
   if(!response.headers.get('content-type')?.toLowerCase().includes('application/json'))throw Error()
@@ -37,6 +39,25 @@ export async function ingest(provider,previous={},env=process.env,request=fetch,
   if(!Object.hasOwn(resources,provider)||env.LIBRARY_NETWORK!=='on'||!list(env,'FEED_APPROVED_PROVIDERS').includes(provider)||
     list(env,'FEED_DISABLED_PROVIDERS').includes(provider))return {status:'disabled',state:previous}
   if(previous.retryAt>now)return {status:'deferred',state:previous}
+  if(provider==='wikimedia'){
+    try{
+      const result=await searchWikimediaCommons({query:'reaction OR cartoon',type:'image',offset:previous.offset||0,limit:20,request})
+      if(!result.items.length)throw Error()
+      const candidates=new Map((previous.candidates||[]).map(x=>[x.nativeId,x]))
+      for(const item of result.items){
+        const old=candidates.get(item.nativeId)
+        if(old?.removed||old?.revokedAt)continue
+        candidates.set(item.nativeId,{provider:'wikimedia',nativeId:item.nativeId,title:item.title,author:item.author,
+          license:item.license,preview:item.imageUrl,sourceUrl:item.postUrl,mediaType:item.mediaType,
+          review:{status:'pending'},firstSeenAt:old?.firstSeenAt??now,lastSeenAt:now})
+      }
+      return {status:'ok',state:{offset:result.nextOffset||0,retryAt:now+3600000,failures:0,completedAt:now,candidates:[...candidates.values()]}}
+    }catch{
+      const failures=(previous.failures||0)+1
+      const delay=Math.min(86400000,60000*2**Math.min(11,failures-1))
+      return {status:'retry',state:{...previous,failures,retryAt:now+delay+Math.floor(Math.random()*10000)}}
+    }
+  }
   const url=new URL(resources[provider]),headers={Accept:'application/json'}
   if(provider==='freesound'){
     if(!env.FREESOUND_API_KEY)return {status:'missing_key',state:previous}
