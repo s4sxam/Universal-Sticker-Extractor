@@ -208,7 +208,7 @@ export default function ClipFeed({
     if(el)el.scrollTop=index*el.clientHeight
   },[anchor])
   const [visible, setVisible] = useState(() => !document.hidden && Boolean(document.getElementById('clip-first')))
-  const [muted, setMuted] = useState(true)
+  const [muted, setMuted] = useState(false)
   const [advance, setAdvance] = useState(false)
   const current = Math.min(index, items.length - 1)
   const currentRef = useRef(0)

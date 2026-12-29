@@ -29,7 +29,7 @@ export default function ClipPlayer({
   inline = false,
   buffer,
   onDoubleTap,
-  initiallyMuted = true,
+  initiallyMuted = false,
   onMuteChange,
   suspended = false,
 }) {
